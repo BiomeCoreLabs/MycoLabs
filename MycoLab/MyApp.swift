@@ -176,6 +176,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 NotificationCenter.default.post(name: NSNotification.Name("MycoLabOpenLiveMonitor"), object: nil)
             }
+        } else if url.host?.lowercased() == "nfc" || url.host?.lowercased() == "badge" || url.path.lowercased().contains("/nfc/tap") {
+            if let payload = MycoNFCPayload.parse(from: url.absoluteString) {
+                MycoNFCManager.shared.simulateScan(payload: payload)
+            }
         }
     }
 }

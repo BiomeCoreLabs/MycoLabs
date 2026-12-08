@@ -42,8 +42,75 @@ public struct MycoLabBadgeHUDSheet: View {
                         holographicKeycardView
                             .padding(.top, 10)
                         
+                        if !nfcManager.lastStatusMessage.isEmpty {
+                            HStack(spacing: 8) {
+                                Image(systemName: "info.circle.fill")
+                                    .foregroundColor(.cyan)
+                                Text(nfcManager.lastStatusMessage)
+                                    .font(.caption)
+                                    .foregroundColor(.white.opacity(0.9))
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.cyan.opacity(0.12)))
+                        }
+                        
                         // MARK: - Tent Onderhoudsmodus (Airlock Switch)
                         tentAirlockMaintenanceCard
+                        
+                        // MARK: - Android Kiosk & Fysieke Scan Snelkoppeling
+                        HStack(spacing: 10) {
+                            Button {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                    nfcManager.startScanning(fallbackToHUD: true)
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "wave.3.forward")
+                                        .foregroundColor(.cyan)
+                                    Text(store.t(nl: "Scan NFC Pas", en: "Scan NFC Tag"))
+                                        .font(.caption.bold())
+                                        .foregroundColor(.white)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(Color.cyan.opacity(0.14))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.cyan.opacity(0.35), lineWidth: 1))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            
+                            Button {
+                                Task {
+                                    let ok = await nfcManager.unlockAndroidKiosk(store: store)
+                                    withAnimation {
+                                        actionFeedback = ok
+                                            ? store.t(nl: "Android Cleanroom scherm ontgrendeld!", en: "Android Cleanroom screen unlocked!")
+                                            : store.t(nl: "Pi Hub niet bereikbaar op netwerk", en: "Pi Hub unreachable on network")
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "lock.open.display")
+                                        .foregroundColor(.green)
+                                    Text(store.t(nl: "Ontgrendel Android", en: "Unlock Android"))
+                                        .font(.caption.bold())
+                                        .foregroundColor(.white)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(Color.green.opacity(0.14))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.green.opacity(0.35), lineWidth: 1))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
                         
                         // MARK: - Handmatige Directe Acties Grid
                         manualActionsGrid
@@ -66,7 +133,7 @@ public struct MycoLabBadgeHUDSheet: View {
                         // MARK: - Programmeren Knop
                         Button {
                             dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                                 nfcManager.showProgrammerModal = true
                             }
                         } label: {
@@ -453,172 +520,79 @@ public struct MycoLabBadgeHUDSheet: View {
     }
 }
 
-// MARK: - NFC Tag Programmer Studio Sheet
+// MARK: - NFC Studio Sheet ("NFC Tools"-stijl Lezen / Schrijven / Tools / Passen)
+private enum MycoNFCStudioTab: String, CaseIterable, Identifiable {
+    case read = "Lezen"
+    case write = "Schrijven"
+    case tools = "Tools"
+    case passes = "Passen"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .read: return "wave.3.left"
+        case .write: return "square.and.pencil"
+        case .tools: return "wrench.and.screwdriver.fill"
+        case .passes: return "person.crop.rectangle.stack.fill"
+        }
+    }
+}
+
 public struct MycoNFCProgrammerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var nfcManager = MycoNFCManager.shared
     @EnvironmentObject var store: MycoStore
-    
+
+    @State private var activeTab: MycoNFCStudioTab = .write
     @State private var selectedType: MycoNFCPayloadType = .generalBadge
     @State private var operatorName: String = ""
     @State private var operatorRole: String = ""
     @State private var batchName: String = "Golden Teacher (Batch #01)"
-    
+
+    // Multi-record builder state
+    @State private var selectedKind: MycoNFCRecordKind = .mycoLabPass
+    @State private var primaryInput: String = ""
+    @State private var secondaryInput: String = ""
+    @State private var draftRecords: [MycoNFCWritableRecord] = []
+    @State private var showLockConfirm: Bool = false
+
     public init() {}
-    
+
     public var body: some View {
         NavigationView {
             ZStack {
-                Color(red: 0.05, green: 0.07, blue: 0.11)
-                    .ignoresSafeArea()
-                
-                ScrollView {
-                    VStack(spacing: 22) {
-                        
-                        // Header Banner
-                        VStack(spacing: 6) {
-                            Image(systemName: "wave.3.forward.circle.fill")
-                                .font(.system(size: 46))
-                                .foregroundColor(.cyan)
-                                .shadow(color: .cyan.opacity(0.4), radius: 8)
-                            
-                            Text(store.t(nl: "NFC Tag Programmer Studio", en: "NFC Tag Programmer Studio"))
-                                .font(.title3.bold())
-                                .foregroundColor(.white)
-                            
-                            Text(store.t(
-                                nl: "Schrijf universele NDEF data naar elke standaard NFC tag, sticker of pas (NTAG213 / NTAG215 / Mifare).",
-                                en: "Write universal NDEF data to any standard NFC tag, sticker or badge (NTAG213 / NTAG215 / Mifare)."
-                            ))
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.65))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 10)
-                        }
-                        .padding(.top, 10)
-                        
-                        // Kies Type Tag
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(store.t(nl: "WAT WIL JE PROGRAMMEREN?", en: "WHAT DO YOU WANT TO PROGRAM?"))
-                                .font(.caption.bold())
-                                .foregroundColor(.white.opacity(0.5))
-                            
-                            ForEach(MycoNFCPayloadType.allCases, id: \.self) { type in
-                                Button {
-                                    selectedType = type
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        ZStack {
-                                            Circle()
-                                                .fill(selectedType == type ? Color.cyan.opacity(0.2) : Color.white.opacity(0.06))
-                                                .frame(width: 36, height: 36)
-                                            Image(systemName: type.icon)
-                                                .font(.system(size: 16))
-                                                .foregroundColor(selectedType == type ? .cyan : .white.opacity(0.7))
-                                        }
-                                        
-                                        Text(type.localizedTitle)
-                                            .font(.subheadline.bold())
-                                            .foregroundColor(.white)
-                                        
-                                        Spacer()
-                                        
-                                        if selectedType == type {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundColor(.cyan)
-                                        }
-                                    }
-                                    .padding(12)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 14)
-                                            .fill(selectedType == type ? Color.cyan.opacity(0.1) : Color.white.opacity(0.04))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 14)
-                                                    .stroke(selectedType == type ? Color.cyan : Color.white.opacity(0.08), lineWidth: 1)
-                                            )
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                Color(red: 0.05, green: 0.07, blue: 0.11).ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    // Segmented Studio Tabs
+                    studioTabBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            statusBannerSection
+
+                            switch activeTab {
+                            case .read:
+                                readTabContent
+                            case .write:
+                                writeTabContent
+                            case .tools:
+                                toolsTabContent
+                            case .passes:
+                                passesTabContent
                             }
+
+                            Spacer(minLength: 32)
                         }
-                        
-                        // Custom Velden gebaseerd op Type
-                        VStack(alignment: .leading, spacing: 12) {
-                            if selectedType == .generalBadge {
-                                Text(store.t(nl: "OPERATOR GEGEVENS", en: "OPERATOR DETAILS"))
-                                    .font(.caption.bold())
-                                    .foregroundColor(.white.opacity(0.5))
-                                
-                                TextField(store.t(nl: "Naam Operator (bijv. Jorit)", en: "Operator Name (e.g. Jorit)"), text: $operatorName)
-                                    .textFieldStyle(.plain)
-                                    .padding(12)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                                    .foregroundColor(.white)
-                                
-                                TextField(store.t(nl: "Rol (bijv. Hoofd Mycoloog)", en: "Role (e.g. Head Mycologist)"), text: $operatorRole)
-                                    .textFieldStyle(.plain)
-                                    .padding(12)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                                    .foregroundColor(.white)
-                            } else if selectedType == .batchTag {
-                                Text(store.t(nl: "SUBSTRAATPOT / BATCH NAAM", en: "JAR / BATCH NAME"))
-                                    .font(.caption.bold())
-                                    .foregroundColor(.white.opacity(0.5))
-                                
-                                TextField(store.t(nl: "Batch of soortnaam", en: "Batch or strain name"), text: $batchName)
-                                    .textFieldStyle(.plain)
-                                    .padding(12)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                                    .foregroundColor(.white)
-                            }
-                        }
-                        
-                        // Schrijf Knop
-                        Button {
-                            let payload = MycoNFCPayload(
-                                type: selectedType,
-                                operatorName: operatorName.isEmpty ? "Jorit" : operatorName,
-                                operatorRole: operatorRole.isEmpty ? "Hoofd Mycoloog" : operatorRole,
-                                batchId: selectedType == .batchTag ? batchName : nil
-                            )
-                            
-                            // Bewaar standaard profiel
-                            if selectedType == .generalBadge {
-                                UserDefaults.standard.set(payload.operatorName, forKey: "mycolab_nfc_operator_name")
-                                UserDefaults.standard.set(payload.operatorRole, forKey: "mycolab_nfc_operator_role")
-                            }
-                            
-                            nfcManager.startWriting(payload: payload)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "wave.3.forward")
-                                    .font(.headline)
-                                Text(store.t(nl: "Schrijf naar NFC Tag / Pas", en: "Write to NFC Tag / Badge"))
-                                    .font(.headline.bold())
-                            }
-                            .foregroundColor(.black)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [Color.cyan, Color.green],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                                    .shadow(color: Color.cyan.opacity(0.4), radius: 10, y: 4)
-                            )
-                        }
-                        .padding(.top, 10)
-                        
-                        Spacer(minLength: 40)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                     }
-                    .padding(20)
                 }
             }
-            .navigationTitle(store.t(nl: "NFC Programmer", en: "NFC Programmer"))
+            .navigationTitle("NFC Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -631,11 +605,630 @@ public struct MycoNFCProgrammerSheet: View {
             }
         }
         .onAppear {
-            let savedName = UserDefaults.standard.string(forKey: "mycolab_nfc_operator_name") ?? "Jorit"
-            let savedRole = UserDefaults.standard.string(forKey: "mycolab_nfc_operator_role") ?? "Hoofd Mycoloog / Lab Master"
-            self.operatorName = savedName
-            self.operatorRole = savedRole
+            self.operatorName = UserDefaults.standard.string(forKey: "mycolab_nfc_operator_name") ?? "Jorit"
+            self.operatorRole = UserDefaults.standard.string(forKey: "mycolab_nfc_operator_role") ?? "Hoofd Mycoloog / Lab Master"
+            Task { await nfcManager.fetchRegisteredBadgesFromPi(store: store) }
         }
+        .alert("Tag permanent vergrendelen?", isPresented: $showLockConfirm) {
+            Button("Annuleer", role: .cancel) {}
+            Button("Vergrendel Alleen-Lezen", role: .destructive) {
+                nfcManager.lockTagReadOnly()
+            }
+        } message: {
+            Text("Deze actie is ONOMKEERBAAR. De NFC-tag kan hierna nooit meer worden herschreven of gewist.")
+        }
+    }
+
+    private var studioTabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(MycoNFCStudioTab.allCases) { tab in
+                Button {
+                    activeTab = tab
+                    if tab == .passes {
+                        Task { await nfcManager.fetchRegisteredBadgesFromPi(store: store) }
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(tab.rawValue)
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(activeTab == tab ? .black : .white.opacity(0.75))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(activeTab == tab ? Color.cyan : Color.white.opacity(0.06))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusBannerSection: some View {
+        if !nfcManager.isHardwareEntitlementActive {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle.fill")
+                    .foregroundColor(.orange)
+                    .font(.subheadline)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Gratis Apple Developer-team: fysieke iPhone NFC geblokkeerd")
+                        .font(.caption.bold())
+                        .foregroundColor(.orange)
+                    Text("Pi Hub pas-registratie, Android tap-URL's, Passen-beheer en klembord-export werken volledig. Fysiek NFC-lezen/schrijven via iPhone vereist een betaald Apple Developer-account.")
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.78))
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.orange.opacity(0.12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.orange.opacity(0.35), lineWidth: 1))
+            )
+        }
+
+        if !nfcManager.lastStatusMessage.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: nfcManager.lastWriteSucceeded == true ? "checkmark.circle.fill" : (nfcManager.lastWriteSucceeded == false ? "exclamationmark.triangle.fill" : "wave.3.forward.circle"))
+                    .foregroundColor(nfcManager.lastWriteSucceeded == true ? .green : (nfcManager.lastWriteSucceeded == false ? .orange : .cyan))
+                Text(nfcManager.lastStatusMessage)
+                    .font(.caption.bold())
+                    .foregroundColor(.white)
+                Spacer()
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill((nfcManager.lastWriteSucceeded == true ? Color.green : Color.cyan).opacity(0.12))
+            )
+        }
+    }
+
+    // MARK: Tab 1 - Lezen (Tag & Record Inspector)
+    private var readTabContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                nfcManager.startTagInspection()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "wave.3.left.circle.fill")
+                        .font(.title3)
+                    Text("Scan & Inspecteer NFC Tag")
+                        .font(.headline.bold())
+                }
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(LinearGradient(colors: [.cyan, .green], startPoint: .leading, endPoint: .trailing))
+                )
+            }
+            .buttonStyle(.plain)
+
+            if let tag = nfcManager.lastInspectedTag {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("TAG HARDWARE & GEHEUGEN")
+                        .font(.caption2.bold())
+                        .foregroundColor(.white.opacity(0.55))
+
+                    infoRow("UID (Serienummer)", value: tag.uidHex, mono: true)
+                    infoRow("Chipfamilie", value: tag.chipFamily)
+                    infoRow("Technologieën", value: tag.technologies.joined(separator: ", "))
+                    infoRow("Status", value: tag.ndefStatusLabel)
+                    infoRow("Geheugen", value: "\(tag.usedBytes) / \(tag.capacityBytes) bytes")
+
+                    if tag.capacityBytes > 0 {
+                        ProgressView(value: Double(min(tag.usedBytes, tag.capacityBytes)), total: Double(tag.capacityBytes))
+                            .tint(.cyan)
+                    }
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("NDEF RECORDS (\(tag.records.count))")
+                        .font(.caption2.bold())
+                        .foregroundColor(.white.opacity(0.55))
+
+                    if tag.records.isEmpty {
+                        Text("Geen NDEF records aanwezig op deze tag.")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.6))
+                    } else {
+                        ForEach(tag.records) { rec in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("#\(rec.index + 1) • \(rec.decodedKind)")
+                                        .font(.caption.bold())
+                                        .foregroundColor(.cyan)
+                                    Spacer()
+                                    Text("\(rec.byteCount) B")
+                                        .font(.caption2.monospaced())
+                                        .foregroundColor(.white.opacity(0.5))
+                                }
+                                Text(rec.summary)
+                                    .font(.caption)
+                                    .foregroundColor(.white)
+                                    .textSelection(.enabled)
+                                Text("\(rec.tnfLabel) | Type: \(rec.typeString) | Hex: \(rec.rawHex)")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.55))
+
+                                HStack(spacing: 8) {
+                                    Button("Kopieer") {
+                                        UIPasteboard.general.string = rec.summary
+                                        nfcManager.lastStatusMessage = "✅ Record gekopieerd naar klembord."
+                                    }
+                                    .font(.caption2.bold())
+                                    .foregroundColor(.cyan)
+
+                                    if let matched = rec.matchedPayload {
+                                        Button("Activeer Pas") {
+                                            nfcManager.simulateScan(payload: matched)
+                                        }
+                                        .font(.caption2.bold())
+                                        .foregroundColor(.green)
+                                    }
+                                }
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05)))
+                        }
+                    }
+                }
+            } else {
+                Text("Houd een NTAG213, NTAG215, NTAG216 of MIFARE tag tegen je iPhone om UID, chip-type, geheugen en alle records te bekijken.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.65))
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.04)))
+            }
+        }
+    }
+
+    // MARK: Tab 2 - Schrijven (Multi-Record Builder + MycoLab Pas)
+    private var writeTabContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            let piEndpoint = nfcManager.preferredPiHostAndPort(store: store)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "server.rack")
+                        .foregroundColor(.green)
+                    Text("Pi Hub Android Target: http://\(piEndpoint.host):\(piEndpoint.port)/nfc/tap")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(.cyan)
+                }
+                if !nfcManager.piSyncStatusMessage.isEmpty {
+                    Text(nfcManager.piSyncStatusMessage)
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05)))
+
+            // Kies record soort
+            Text("RECORD TOEVOEGEN OF DIRECT SCHRIJVEN")
+                .font(.caption2.bold())
+                .foregroundColor(.white.opacity(0.55))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MycoNFCRecordKind.allCases) { kind in
+                        Button {
+                            selectedKind = kind
+                            primaryInput = ""
+                            secondaryInput = ""
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: kind.icon)
+                                Text(kind.rawValue)
+                            }
+                            .font(.caption.bold())
+                            .foregroundColor(selectedKind == kind ? .black : .white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(selectedKind == kind ? Color.cyan : Color.white.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // Velden voor geselecteerd recordtype
+            VStack(alignment: .leading, spacing: 10) {
+                if selectedKind == .mycoLabPass {
+                    ForEach(MycoNFCPayloadType.allCases, id: \.self) { type in
+                        Button {
+                            selectedType = type
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: type.icon)
+                                    .foregroundColor(selectedType == type ? .cyan : .white.opacity(0.7))
+                                Text(type.localizedTitle)
+                                    .font(.caption.bold())
+                                    .foregroundColor(.white)
+                                Spacer()
+                                if selectedType == type {
+                                    Image(systemName: "checkmark.circle.fill").foregroundColor(.cyan)
+                                }
+                            }
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(selectedType == type ? Color.cyan.opacity(0.12) : Color.white.opacity(0.04))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(selectedType == type ? Color.cyan : Color.white.opacity(0.08), lineWidth: 1))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if selectedType == .generalBadge {
+                        studioField("Naam Operator (bijv. Jorit)", text: $operatorName)
+                        studioField("Rol (bijv. Hoofd Mycoloog)", text: $operatorRole)
+                    } else if selectedType == .batchTag {
+                        studioField("Batch / Soortnaam", text: $batchName)
+                    }
+                } else if selectedKind == .url {
+                    studioField("https://... of http://192.168...", text: $primaryInput)
+                } else if selectedKind == .text {
+                    studioField("Tekst voor op NFC tag", text: $primaryInput)
+                    studioField("Taalcode (optioneel, standaard: nl)", text: $secondaryInput)
+                } else if selectedKind == .wifi {
+                    studioField("Wi-Fi Netwerknaam (SSID)", text: $primaryInput)
+                    studioField("Wachtwoord (leeg laten indien open)", text: $secondaryInput)
+                } else if selectedKind == .mime {
+                    studioField("MIME type (bijv. application/json)", text: $secondaryInput)
+                    studioField("Inhoud / JSON payload", text: $primaryInput)
+                }
+
+                Button {
+                    let rec = buildCurrentRecord()
+                    draftRecords.append(rec)
+                    if selectedKind != .mycoLabPass {
+                        primaryInput = ""
+                        secondaryInput = ""
+                    }
+                } label: {
+                    Label("Voeg Record Toe aan Wachtrij (\(draftRecords.count))", systemImage: "plus.circle.fill")
+                        .font(.caption.bold())
+                        .foregroundColor(.cyan)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !draftRecords.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("WACHTRIJ (\(draftRecords.count) RECORD(S))")
+                            .font(.caption2.bold())
+                            .foregroundColor(.white.opacity(0.55))
+                        Spacer()
+                        Button("Wis Lijst") { draftRecords.removeAll() }
+                            .font(.caption2.bold())
+                            .foregroundColor(.orange)
+                    }
+
+                    ForEach(draftRecords) { rec in
+                        HStack(spacing: 10) {
+                            Image(systemName: rec.kind.icon).foregroundColor(.cyan)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rec.kind.rawValue).font(.caption.bold()).foregroundColor(.white)
+                                Text(rec.subtitle).font(.caption2).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                            }
+                            Spacer()
+                            Button {
+                                draftRecords.removeAll { $0.id == rec.id }
+                            } label: {
+                                Image(systemName: "trash").foregroundColor(.red.opacity(0.85))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+                    }
+                }
+            }
+
+            // Schrijf actieknoppen
+            VStack(spacing: 10) {
+                Button {
+                    let recordsToWrite = draftRecords.isEmpty ? [buildCurrentRecord()] : draftRecords
+                    saveDefaultProfileIfNeeded()
+                    nfcManager.writeStudioRecords(recordsToWrite, store: store)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wave.3.forward")
+                        Text(draftRecords.isEmpty ? "Schrijf naar NFC Tag / Pas" : "Schrijf \(draftRecords.count) Record(s) naar Tag")
+                            .font(.headline.bold())
+                    }
+                    .foregroundColor(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [.cyan, .green], startPoint: .leading, endPoint: .trailing)))
+                }
+                .buttonStyle(.plain)
+
+                if selectedKind == .mycoLabPass {
+                    Button {
+                        let payload = makeCurrentPayload()
+                        saveDefaultProfileIfNeeded()
+                        Task {
+                            _ = await nfcManager.createAndRegisterPiPassOnly(payload: payload, store: store)
+                        }
+                    } label: {
+                        Label("Registreer op Pi Hub & Kopieer Android Link", systemImage: "link.badge.plus")
+                            .font(.caption.bold())
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if !nfcManager.lastGeneratedTapURL.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("UNIVERSELE PAS-URL (ANDROID WALLPANEL / CHROME + IPHONE)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white.opacity(0.6))
+                    Text(nfcManager.lastGeneratedTapURL)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.cyan)
+                        .textSelection(.enabled)
+                    Button {
+                        UIPasteboard.general.string = nfcManager.lastGeneratedTapURL
+                        nfcManager.lastStatusMessage = "✅ Tap-URL gekopieerd naar klembord!"
+                    } label: {
+                        Label("Kopieer Tap-URL", systemImage: "doc.on.doc.fill")
+                            .font(.caption.bold())
+                            .foregroundColor(.black)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.cyan.opacity(0.1)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.cyan.opacity(0.35), lineWidth: 1)))
+            }
+        }
+    }
+
+    // MARK: Tab 3 - Tools (Wis, Kloon, Lock, Pi Kiosk Test)
+    private var toolsTabContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            toolCard(
+                title: "Wis NFC Tag",
+                subtitle: "Overschrijft de tag met een leeg NDEF-record zodat hij opnieuw gebruikt kan worden.",
+                icon: "eraser.fill",
+                color: .orange
+            ) {
+                nfcManager.eraseTag()
+            }
+
+            toolCard(
+                title: "Kloon Laatste Gelezen Tag",
+                subtitle: nfcManager.lastInspectedTag.map { "Kopieer \($0.records.count) record(s) van UID \($0.uidHex)" } ?? "Scan eerst een bron-tag in het tabblad 'Lezen'.",
+                icon: "doc.on.doc.fill",
+                color: .cyan
+            ) {
+                nfcManager.cloneLastInspectedTag()
+            }
+
+            toolCard(
+                title: "Vergrendel Alleen-Lezen",
+                subtitle: "Maakt de NFC tag permanent alleen-lezen (kan niet ongedaan worden gemaakt).",
+                icon: "lock.fill",
+                color: .red
+            ) {
+                showLockConfirm = true
+            }
+
+            toolCard(
+                title: "Ontgrendel Android Kiosk (Pi Test)",
+                subtitle: "Stuurt direct een geldige operator-sessie naar Pi Hub (/api/app/nfc_unlock_kiosk).",
+                icon: "lock.open.display",
+                color: .green
+            ) {
+                Task {
+                    let ok = await nfcManager.unlockAndroidKiosk(store: store)
+                    nfcManager.lastWriteSucceeded = ok
+                    nfcManager.lastStatusMessage = ok ? "✅ Android Kiosk op Pi Hub ontgrendeld!" : "❌ Pi Hub niet bereikbaar voor kiosk-ontgrendeling."
+                }
+            }
+        }
+    }
+
+    // MARK: Tab 4 - Passen (Pi Hub Badge Registry + Cache)
+    private var passesTabContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("GEREGISTREERDE MYCOLAB PASSEN")
+                        .font(.caption2.bold())
+                        .foregroundColor(.white.opacity(0.55))
+                    Text(nfcManager.piSyncStatusMessage.isEmpty ? "Synchroniseer met Pi Hub voor live status" : nfcManager.piSyncStatusMessage)
+                        .font(.caption2)
+                        .foregroundColor(.cyan)
+                }
+                Spacer()
+                Button {
+                    Task { await nfcManager.fetchRegisteredBadgesFromPi(store: store) }
+                } label: {
+                    if nfcManager.isFetchingPiBadges {
+                        ProgressView().tint(.cyan)
+                    } else {
+                        Label("Vernieuw", systemImage: "arrow.clockwise")
+                            .font(.caption.bold())
+                            .foregroundColor(.cyan)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            let endpoint = nfcManager.preferredPiHostAndPort(store: store)
+
+            if !nfcManager.piBadges.isEmpty {
+                ForEach(nfcManager.piBadges) { entry in
+                    let payload = entry.toPayload()
+                    let tapURL = payload.toPiTapURI(host: endpoint.host, port: endpoint.port)
+                    passRow(
+                        title: "\(payload.type.localizedTitle)",
+                        subtitle: "\(entry.operator_name ?? "Operator") • \(entry.operator_role ?? "") • Scans: \(entry.use_count ?? 0)",
+                        token: entry.token,
+                        tapURL: tapURL,
+                        payload: payload
+                    )
+                }
+            } else if !nfcManager.registeredBadges.isEmpty {
+                ForEach(nfcManager.registeredBadges, id: \.badgeToken) { payload in
+                    let tapURL = payload.toPiTapURI(host: endpoint.host, port: endpoint.port)
+                    passRow(
+                        title: payload.type.localizedTitle,
+                        subtitle: "\(payload.operatorName ?? "Operator") • Lokaal gecached",
+                        token: payload.badgeToken,
+                        tapURL: tapURL,
+                        payload: payload
+                    )
+                }
+            } else {
+                Text("Nog geen passen geregistreerd. Maak er een aan in het tabblad 'Schrijven'.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04)))
+            }
+        }
+    }
+
+    // MARK: - Helpers
+    private func makeCurrentPayload() -> MycoNFCPayload {
+        MycoNFCPayload(
+            type: selectedType,
+            operatorName: operatorName.isEmpty ? "Jorit" : operatorName,
+            operatorRole: operatorRole.isEmpty ? "Hoofd Mycoloog" : operatorRole,
+            batchId: selectedType == .batchTag ? batchName : nil
+        )
+    }
+
+    private func saveDefaultProfileIfNeeded() {
+        if selectedKind == .mycoLabPass && selectedType == .generalBadge {
+            UserDefaults.standard.set(operatorName.isEmpty ? "Jorit" : operatorName, forKey: "mycolab_nfc_operator_name")
+            UserDefaults.standard.set(operatorRole.isEmpty ? "Hoofd Mycoloog" : operatorRole, forKey: "mycolab_nfc_operator_role")
+        }
+    }
+
+    private func buildCurrentRecord() -> MycoNFCWritableRecord {
+        switch selectedKind {
+        case .mycoLabPass:
+            let p = makeCurrentPayload()
+            return MycoNFCWritableRecord(kind: .mycoLabPass, primaryValue: p.badgeToken, payload: p)
+        case .url, .text, .wifi, .mime:
+            return MycoNFCWritableRecord(kind: selectedKind, primaryValue: primaryInput, secondaryValue: secondaryInput)
+        }
+    }
+
+    private func studioField(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
+            .foregroundColor(.white)
+    }
+
+    private func infoRow(_ label: String, value: String, mono: Bool = false) -> some View {
+        HStack(alignment: .top) {
+            Text(label)
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.6))
+            Spacer()
+            Text(value)
+                .font(mono ? .system(size: 11, weight: .semibold, design: .monospaced) : .caption.bold())
+                .foregroundColor(.white)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func toolCard(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(color.opacity(0.18))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: icon)
+                        .foregroundColor(color)
+                        .font(.headline)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.bold()).foregroundColor(.white)
+                    Text(subtitle).font(.caption2).foregroundColor(.white.opacity(0.65)).multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(.white.opacity(0.35))
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func passRow(title: String, subtitle: String, token: String, tapURL: String, payload: MycoNFCPayload) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.bold()).foregroundColor(.white)
+                    Text(subtitle).font(.caption2).foregroundColor(.white.opacity(0.65))
+                }
+                Spacer()
+                Text(token)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.cyan)
+            }
+            Text(tapURL)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(.white.opacity(0.6))
+                .lineLimit(1)
+            HStack(spacing: 10) {
+                Button("Kopieer URL") {
+                    UIPasteboard.general.string = tapURL
+                    nfcManager.lastGeneratedTapURL = tapURL
+                    nfcManager.lastStatusMessage = "✅ Tap-URL gekopieerd (\(token))."
+                }
+                .font(.caption2.bold())
+                .foregroundColor(.cyan)
+
+                Button("Simuleer Tap") {
+                    nfcManager.simulateScan(payload: payload)
+                }
+                .font(.caption2.bold())
+                .foregroundColor(.green)
+
+                Spacer()
+
+                Button("Verwijder") {
+                    Task { _ = await nfcManager.deleteBadgeOnPi(token: token, store: store) }
+                }
+                .font(.caption2.bold())
+                .foregroundColor(.red.opacity(0.85))
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05)))
     }
 }
 
