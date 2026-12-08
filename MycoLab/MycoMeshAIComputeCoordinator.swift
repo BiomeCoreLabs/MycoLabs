@@ -3,13 +3,15 @@
 //  MycoLab
 //
 //  Distributed Swarm AI Architecture for MycoLab:
-//  - Connects Raspberry Pi 3B (1GB RAM Coordinator), iPhone (Neural Engine), and MacBook (M-Series Compute)
-//  - Discovers active nodes over Tailscale Mesh & Local LAN
-//  - Aggregates pooled compute power (CPU cores, Apple Neural Engine, Unified RAM)
-//  - Granular Per-Device Toggle: User can choose to spare battery/processor on phone while remaining connected
-//  - Allocates AI tasks dynamically (Vision & LLM -> Mac/iPhone, 24/7 PID & Relays -> Pi 3B)
+//  - Raspberry Pi 3B (1GB RAM) acts as the 24/7 Mainframe Coordinator, rule-engine safety anchor,
+//    and chamber experience data logger
+//  - Dedicated Camera iPhone (always plugged in) provides idle Apple Neural Engine compute
+//    while strictly protecting livestream & camera capture via thermal throttling and low priority
+//  - Personal Monitoring iPhone defaults to controller/viewer mode to preserve battery
+//    (user can opt-in/out anytime via the per-device compute toggle)
+//  - Galaxy S6 (WallPanel Pro) appears as a lightweight Cleanroom Kiosk viewer node
 //  - Supports Phase 1 (Co-Pilot: Rule engine protects, AI learns & predicts)
-//  - Prepares Phase 2 (Autonomous AI: Radical simplification of app settings)
+//  - Prepares Phase 2 (Autonomous AI: Custom Mesh LLM takes over once proven)
 //
 
 import Foundation
@@ -23,7 +25,7 @@ import UIKit
 public struct MycoMeshNodeProfile: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var deviceName: String
-    public var platformType: String // "Pi", "iPhone", "MacBook", "iPad"
+    public var platformType: String // "Pi", "iPhone", "iPad", "Android", "MacBook"
     public var ipAddress: String
     public var cpuCores: Int
     public var ramMb: Int
@@ -35,38 +37,69 @@ public struct MycoMeshNodeProfile: Identifiable, Codable, Equatable, Sendable {
     public var assignedRole: String
     public var isCoordinator: Bool
     public var isComputeContributor: Bool
-    
+    public var isDedicatedCamera: Bool = false
+    public var thermalState: String = "nominal"
+
     public var iconName: String {
         switch platformType.lowercased() {
         case "pi", "raspberrypi", "raspberry pi":
             return "cpu.fill"
+        case "android", "kiosk", "wallpanel":
+            return "rectangle.inset.filled"
         case "macbook", "mac":
             return "laptopcomputer"
         case "ipad":
             return "ipad"
         default:
-            return "iphone"
+            return isDedicatedCamera ? "video.fill" : "iphone"
         }
     }
-    
+
     public var badgeColor: Color {
+        if isCoordinator {
+            return Color.red
+        }
+        if platformType.lowercased() == "android" {
+            return Color.teal
+        }
         if !isComputeContributor {
             return Color.gray
         }
+        if thermalState == "serious" || thermalState == "critical" {
+            return Color.orange
+        }
         switch platformType.lowercased() {
-        case "pi", "raspberrypi", "raspberry pi":
-            return Color.red
         case "macbook", "mac":
             return Color.blue
         case "ipad":
             return Color.purple
         default:
-            return Color.green
+            return isDedicatedCamera ? Color.purple : Color.green
         }
     }
 }
 
-// MARK: - 2. CO-PILOT COMPARISON LOG ENTRY
+// MARK: - 2. CHAMBER PHYSICS & CO-PILOT MODELS
+public struct MycoMeshChamberStats: Codable, Equatable, Sendable {
+    public var totalExperiences: Int = 0
+    public var humidifierSamples: Int = 0
+    public var avgHumidifierDeltaPct: Double? = nil
+    public var faeSamples: Int = 0
+    public var avgFaeDeltaPct: Double? = nil
+    public var avgTempC: Double? = nil
+    public var avgHumidityPct: Double? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case totalExperiences = "total_experiences"
+        case humidifierSamples = "humidifier_samples"
+        case avgHumidifierDeltaPct = "avg_humidifier_delta_pct"
+        case faeSamples = "fae_samples"
+        case avgFaeDeltaPct = "avg_fae_delta_pct"
+        case avgTempC = "avg_temp_c"
+        case avgHumidityPct = "avg_humidity_pct"
+    }
+}
+
 public struct MycoAICoPilotInsight: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID = UUID()
     public var timestamp: Date = Date()
@@ -77,92 +110,206 @@ public struct MycoAICoPilotInsight: Identifiable, Codable, Equatable, Sendable {
     public var executedByNode: String
 }
 
+// MARK: - Wire DTOs for Pi Server (/api/mesh/*)
+private struct PiMeshNodeDTO: Codable {
+    let id: String
+    let device_name: String
+    let platform_type: String
+    let ip_address: String
+    let cpu_cores: Int
+    let ram_mb: Int
+    let has_neural_engine: Bool
+    let neural_engine_cores: Int
+    let is_charging: Bool
+    let is_online: Bool
+    let last_seen: Double
+    let assigned_role: String
+    let is_coordinator: Bool
+    let is_compute_contributor: Bool
+    let is_dedicated_camera: Bool?
+    let thermal_state: String?
+
+    func toModel() -> MycoMeshNodeProfile {
+        MycoMeshNodeProfile(
+            id: id,
+            deviceName: device_name,
+            platformType: platform_type,
+            ipAddress: ip_address,
+            cpuCores: cpu_cores,
+            ramMb: ram_mb,
+            hasNeuralEngine: has_neural_engine,
+            neuralEngineCores: neural_engine_cores,
+            isCharging: is_charging,
+            isOnline: is_online,
+            lastSeen: Date(timeIntervalSince1970: last_seen),
+            assignedRole: assigned_role,
+            isCoordinator: is_coordinator,
+            isComputeContributor: is_compute_contributor,
+            isDedicatedCamera: is_dedicated_camera ?? false,
+            thermalState: thermal_state ?? "nominal"
+        )
+    }
+}
+
+private struct PiMeshInsightDTO: Codable {
+    let id: String?
+    let timestamp: Double?
+    let title: String?
+    let ai_prediction: String?
+    let rule_engine_action: String?
+    let agreement_score_pct: Int?
+    let executed_by_node: String?
+
+    func toModel() -> MycoAICoPilotInsight {
+        MycoAICoPilotInsight(
+            id: UUID(),
+            timestamp: timestamp.map { Date(timeIntervalSince1970: $0) } ?? Date(),
+            title: title ?? "Co-Pilot Analyse",
+            aiPrediction: ai_prediction ?? "",
+            ruleEngineAction: rule_engine_action ?? "",
+            agreementScorePct: agreement_score_pct ?? 90,
+            executedByNode: executed_by_node ?? "Pi 3B Coordinator"
+        )
+    }
+}
+
+private struct PiMeshNodesResponseDTO: Codable {
+    let success: Bool
+    let nodes: [PiMeshNodeDTO]?
+    let stats: MycoMeshChamberStats?
+    let insights: [PiMeshInsightDTO]?
+}
+
 // MARK: - 3. COORDINATOR ENGINE
 @MainActor
 public final class MycoMeshAIComputeCoordinator: ObservableObject {
     public static let shared = MycoMeshAIComputeCoordinator()
-    
+
     // Cluster State
     @Published public var nodes: [MycoMeshNodeProfile] = []
     @Published public var coPilotInsights: [MycoAICoPilotInsight] = []
+    @Published public var chamberStats: MycoMeshChamberStats = MycoMeshChamberStats()
     @Published public var isScanningMesh: Bool = false
+    @Published public var isPiMeshConnected: Bool = false
+    @Published public var connectedPiHost: String? = nil
     @Published public var lastMeshHeartbeat: Date? = nil
-    
+
     // Compute Contribution Toggle for THIS Device
-    /// User can toggle whether this device participates in AI calculations (saving battery/heat)
-    @Published public var isLocalComputeContributionEnabled: Bool = true {
+    /// Dedicated Camera iPhone defaults to ON (plugged in at tent); personal monitoring phone defaults to OFF.
+    @Published public var isLocalComputeContributionEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isLocalComputeContributionEnabled, forKey: "mycolab_mesh_compute_contribution")
             updateLocalNodeProfile()
+            Task { await syncMeshWithPiCoordinator() }
         }
     }
-    
-    // User Settings & Transition Flags
+
     /// In Co-Pilot mode (Phase 1), the deterministic rule engine maintains physical control.
-    /// The AI runs in parallel, learns, predicts climate trends and logs insights.
     @Published public var isCoPilotActive: Bool = true {
         didSet {
             UserDefaults.standard.set(isCoPilotActive, forKey: "mycolab_ai_copilot_active")
         }
     }
-    
-    /// In Autonomous Supreme mode (Phase 2 - Future), the rule engine is retired.
-    /// The app simplifies to a minimal form: species + phase + volume -> AI controls all.
+
+    /// In Autonomous Supreme mode (Phase 2 - Future), the Custom Mesh LLM takes over.
     @Published public var isAutonomousAISupremeActive: Bool = false {
         didSet {
             UserDefaults.standard.set(isAutonomousAISupremeActive, forKey: "mycolab_ai_autonomous_supreme")
         }
     }
-    
+
     // UI Modal Triggers
     @Published public var showClusterHUD: Bool = false
-    
-    private var pingTimer: AnyCancellable? = nil
-    
+
+    private var heartbeatTask: Task<Void, Never>? = nil
+    private var preferredHostsOverride: [String] = []
+    private var preferredPortOverride: Int = 8088
+
+    private var isDedicatedCameraDevice: Bool {
+        UserDefaults.standard.bool(forKey: "mycolab_is_dedicated_camera_device")
+    }
+
+    public var currentThermalStateLabel: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "nominal"
+        }
+    }
+
+    /// Automatic safety guard: pauses Edge AI compute if phone becomes warm so livestreaming is never impacted.
+    public var isThermallyThrottled: Bool {
+        let s = ProcessInfo.processInfo.thermalState
+        return s == .serious || s == .critical
+    }
+
+    private var stableNodeID: String {
+        let key = "mycolab_mesh_node_id"
+        if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
+            return existing
+        }
+        let platform = MycoDevicePlatform.isMac ? "mac" : (MycoDevicePlatform.isPad ? "ipad" : "iphone")
+        let created = "\(platform)-\(UUID().uuidString.prefix(8).lowercased())"
+        UserDefaults.standard.set(created, forKey: key)
+        return created
+    }
+
     private init() {
+        let isDedicatedCam = UserDefaults.standard.bool(forKey: "mycolab_is_dedicated_camera_device")
         if UserDefaults.standard.object(forKey: "mycolab_mesh_compute_contribution") != nil {
             self.isLocalComputeContributionEnabled = UserDefaults.standard.bool(forKey: "mycolab_mesh_compute_contribution")
+        } else {
+            // Smart default: dedicated tent camera phone contributes idle compute; personal phone saves battery.
+            self.isLocalComputeContributionEnabled = isDedicatedCam
         }
+
         if UserDefaults.standard.object(forKey: "mycolab_ai_copilot_active") != nil {
             self.isCoPilotActive = UserDefaults.standard.bool(forKey: "mycolab_ai_copilot_active")
         }
         if UserDefaults.standard.object(forKey: "mycolab_ai_autonomous_supreme") != nil {
             self.isAutonomousAISupremeActive = UserDefaults.standard.bool(forKey: "mycolab_ai_autonomous_supreme")
         }
-        
+
         setupLocalNode()
         startPeriodicMeshDiscovery()
         seedInitialInsights()
     }
-    
+
     // MARK: - Local Node Profile Generation
     public func createLocalNodeProfile() -> MycoMeshNodeProfile {
         let process = ProcessInfo.processInfo
         let cores = process.activeProcessorCount
-        let ramBytes = process.physicalMemory
-        let ramMb = Int(ramBytes / (1024 * 1024))
-        
+        let ramMb = Int(process.physicalMemory / (1024 * 1024))
+        let isDedicatedCam = isDedicatedCameraDevice
+        let effectiveContrib = isLocalComputeContributionEnabled && !isThermallyThrottled
+
         let isMac = MycoDevicePlatform.isMac
         let isPad = MycoDevicePlatform.isPad
-        
+
         let name: String
         let platform: String
         let neuralCores: Int
-        
-        if isMac {
-            name = "MacBook Lab Powerhouse"
+
+        if isDedicatedCam {
+            name = "Kweekruimte Camera iPhone"
+            platform = "iPhone"
+            neuralCores = 16
+        } else if isMac {
+            name = "Mac Werkstation"
             platform = "MacBook"
             neuralCores = 16
         } else if isPad {
-            name = "iPad Cleanroom Terminal"
+            name = "iPad Lab Terminal"
             platform = "iPad"
             neuralCores = 16
         } else {
-            name = "iPhone Edge Assistant"
+            name = "Persoonlijke iPhone"
             platform = "iPhone"
             neuralCores = 16
         }
-        
+
         var isCharging = false
         #if canImport(UIKit) && !targetEnvironment(macCatalyst)
         if !UIDevice.current.isBatteryMonitoringEnabled {
@@ -170,113 +317,207 @@ public final class MycoMeshAIComputeCoordinator: ObservableObject {
         }
         isCharging = (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full)
         #endif
-        
-        let role = isLocalComputeContributionEnabled
-            ? (isMac ? "Deep Learning & Model Training" : "Spraak-AI & Mobiele Camera Vision")
-            : "Alleen Dashboard (Rekenkracht Uitgeschakeld)"
-        
+
+        let role: String
+        if isThermallyThrottled && isLocalComputeContributionEnabled {
+            role = "Thermisch Gepauzeerd (Livestream Beschermd)"
+        } else if isDedicatedCam && effectiveContrib {
+            role = "Kweekcam + Edge AI Node (Vrije Rekenkracht)"
+        } else if isDedicatedCam {
+            role = "Alleen Kweekcam (AI Uitgeschakeld)"
+        } else if effectiveContrib {
+            role = "Edge AI Node + Monitor"
+        } else {
+            role = "Alleen Monitor / Controller (Batterij Sparen)"
+        }
+
         return MycoMeshNodeProfile(
-            id: UUID().uuidString.prefix(8).lowercased() + "-" + platform.lowercased(),
+            id: stableNodeID,
             deviceName: name,
             platformType: platform,
-            ipAddress: "Lokaal / Tailscale",
-            cpuCores: isLocalComputeContributionEnabled ? cores : 0,
-            ramMb: isLocalComputeContributionEnabled ? ramMb : 0,
-            hasNeuralEngine: isLocalComputeContributionEnabled,
-            neuralEngineCores: isLocalComputeContributionEnabled ? neuralCores : 0,
+            ipAddress: "LAN / Tailscale",
+            cpuCores: effectiveContrib ? cores : 0,
+            ramMb: effectiveContrib ? ramMb : 0,
+            hasNeuralEngine: effectiveContrib,
+            neuralEngineCores: effectiveContrib ? neuralCores : 0,
             isCharging: isCharging,
             isOnline: true,
             lastSeen: Date(),
             assignedRole: role,
             isCoordinator: false,
-            isComputeContributor: isLocalComputeContributionEnabled
+            isComputeContributor: effectiveContrib,
+            isDedicatedCamera: isDedicatedCam,
+            thermalState: currentThermalStateLabel
         )
     }
-    
+
     public func updateLocalNodeProfile() {
-        if let idx = nodes.firstIndex(where: { !$0.isCoordinator }) {
-            let updated = createLocalNodeProfile()
-            nodes[idx].cpuCores = updated.cpuCores
-            nodes[idx].ramMb = updated.ramMb
-            nodes[idx].hasNeuralEngine = updated.hasNeuralEngine
-            nodes[idx].neuralEngineCores = updated.neuralEngineCores
-            nodes[idx].assignedRole = updated.assignedRole
-            nodes[idx].isComputeContributor = updated.isComputeContributor
+        let updated = createLocalNodeProfile()
+        if let idx = nodes.firstIndex(where: { $0.id == updated.id }) {
+            nodes[idx] = updated
+        } else if let idx = nodes.firstIndex(where: { !$0.isCoordinator && $0.platformType.lowercased() != "android" }) {
+            nodes[idx] = updated
         }
     }
-    
+
     private func setupLocalNode() {
         let local = createLocalNodeProfile()
-        
-        // Raspberry Pi 3B Node (Dedicated 24/7 Always-On Coordinator)
+
         let piNode = MycoMeshNodeProfile(
             id: "pi3b-hub-coordinator",
-            deviceName: "Raspberry Pi 3B Hub",
+            deviceName: "Raspberry Pi 3B Mainframe",
             platformType: "Pi",
-            ipAddress: "100.x.y.z (Tailscale)",
+            ipAddress: GrowEnvironmentConfig.defaultPiHubHost,
             cpuCores: 4,
-            ramMb: 1024, // 1 GB LPDDR2
+            ramMb: 1024,
             hasNeuralEngine: false,
             neuralEngineCores: 0,
             isCharging: true,
-            isOnline: true,
+            isOnline: false,
             lastSeen: Date(),
-            assignedRole: "24/7 Klimaat Orchestrator & Tuya Stekker Relais",
+            assignedRole: "24/7 Coordinator, Regelsysteem & Tent-Geheugen",
             isCoordinator: true,
             isComputeContributor: true
         )
-        
+
         self.nodes = [piNode, local]
     }
-    
+
     // MARK: - Pooled Compute Aggregates
     public var totalPooledCores: Int {
         nodes.filter { $0.isOnline && $0.isComputeContributor }.reduce(0) { $0 + $1.cpuCores }
     }
-    
+
     public var totalNeuralEngineCores: Int {
         nodes.filter { $0.isOnline && $0.isComputeContributor }.reduce(0) { $0 + $1.neuralEngineCores }
     }
-    
+
     public var totalPooledRamGb: Double {
         let mb = nodes.filter { $0.isOnline && $0.isComputeContributor }.reduce(0) { $0 + $1.ramMb }
         return Double(mb) / 1024.0
     }
-    
+
     public var onlineNodesCount: Int {
         nodes.filter { $0.isOnline }.count
     }
-    
+
     public var activeComputeNodesCount: Int {
         nodes.filter { $0.isOnline && $0.isComputeContributor }.count
     }
-    
-    // MARK: - Cluster Discovery & Registration
+
+    // MARK: - Cluster Discovery & Live Pi Sync
     public func startPeriodicMeshDiscovery() {
-        pingTimer = Timer.publish(every: 30, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                Task { [weak self] in
-                    await self?.syncMeshWithPiCoordinator()
-                }
+        heartbeatTask?.cancel()
+        heartbeatTask = Task { [weak self] in
+            // Initial quick sync after launch
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            while !Task.isCancelled {
+                await self?.syncMeshWithPiCoordinator()
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
             }
+        }
     }
-    
-    public func syncMeshWithPiCoordinator() async {
+
+    private func resolveCandidatePiHosts() -> [String] {
+        var hosts: [String] = []
+        for h in preferredHostsOverride {
+            let clean = h.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty && !hosts.contains(clean) { hosts.append(clean) }
+        }
+        let keys = ["mycolab_last_successful_hub_ip", "mycolab_pi_hub_ip"]
+        for key in keys {
+            if let val = UserDefaults.standard.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !val.isEmpty, !hosts.contains(val) {
+                hosts.append(val)
+            }
+        }
+        let defaults = [GrowEnvironmentConfig.defaultPiHubHost, "pi-lab.local"]
+        for host in defaults where !hosts.contains(host) {
+            hosts.append(host)
+        }
+        return hosts
+    }
+
+    public func syncMeshWithPiCoordinator(preferredHosts: [String]? = nil, port: Int? = nil) async {
+        if let preferredHosts, !preferredHosts.isEmpty {
+            self.preferredHostsOverride = preferredHosts
+        }
+        if let port, port > 0 {
+            self.preferredPortOverride = port
+        }
+
         isScanningMesh = true
         defer { isScanningMesh = false }
-        
-        // Update local battery / timestamp
-        if let idx = nodes.firstIndex(where: { !$0.isCoordinator }) {
-            #if canImport(UIKit)
-            nodes[idx].isCharging = (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full)
-            #endif
-            nodes[idx].lastSeen = Date()
+
+        let local = createLocalNodeProfile()
+        updateLocalNodeProfile()
+
+        let payload: [String: Any] = [
+            "id": local.id,
+            "device_name": local.deviceName,
+            "platform_type": local.platformType,
+            "cpu_cores": local.cpuCores,
+            "ram_mb": local.ramMb,
+            "has_neural_engine": local.hasNeuralEngine,
+            "neural_engine_cores": local.neuralEngineCores,
+            "is_charging": local.isCharging,
+            "assigned_role": local.assignedRole,
+            "is_compute_contributor": local.isComputeContributor,
+            "is_dedicated_camera": local.isDedicatedCamera,
+            "thermal_state": local.thermalState
+        ]
+
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { return }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3.0
+        config.timeoutIntervalForResource = 4.0
+        let session = URLSession(configuration: config)
+
+        let targetPort = preferredPortOverride
+        for host in resolveCandidatePiHosts() {
+            guard let url = URL(string: "http://\(host):\(targetPort)/api/mesh/register") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bodyData
+
+            do {
+                let (data, response) = try await session.data(for: req)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    continue
+                }
+
+                let decoded = try JSONDecoder().decode(PiMeshNodesResponseDTO.self, from: data)
+                if decoded.success {
+                    if let remoteNodes = decoded.nodes {
+                        self.nodes = remoteNodes.map { $0.toModel() }
+                    }
+                    if let stats = decoded.stats {
+                        self.chamberStats = stats
+                    }
+                    if let remoteInsights = decoded.insights, !remoteInsights.isEmpty {
+                        self.coPilotInsights = remoteInsights.map { $0.toModel() }
+                    }
+                    self.isPiMeshConnected = true
+                    self.connectedPiHost = host
+                    self.lastMeshHeartbeat = Date()
+                    UserDefaults.standard.set(host, forKey: "mycolab_last_successful_hub_ip")
+                    return
+                }
+            } catch {
+                continue
+            }
         }
-        
+
+        // Offline fallback: mark Pi offline, keep local node accurate
+        self.isPiMeshConnected = false
+        if let piIdx = self.nodes.firstIndex(where: { $0.isCoordinator }) {
+            self.nodes[piIdx].isOnline = false
+        }
         self.lastMeshHeartbeat = Date()
     }
-    
+
     // MARK: - Co-Pilot Learning Log
     public func recordCoPilotInsight(
         title: String,
@@ -297,30 +538,16 @@ public final class MycoMeshAIComputeCoordinator: ObservableObject {
             coPilotInsights.removeLast()
         }
     }
-    
+
     private func seedInitialInsights() {
         if coPilotInsights.isEmpty {
             coPilotInsights = [
                 MycoAICoPilotInsight(
-                    title: "Dauwpunt & Mist Bezinkbuffer",
-                    aiPrediction: "Voorspelde verdamping: mist 12m laten bezinken voor FAE start.",
-                    ruleEngineAction: "Regelsysteem wachtte 12 min mist-lockout af alvorens afzuiging aan te zetten.",
-                    agreementScorePct: 98,
-                    executedByNode: "Pi 3B Hub (Coordinator)"
-                ),
-                MycoAICoPilotInsight(
-                    title: "FAE Luchtverversing & CO2 Balans",
-                    aiPrediction: "Optimale afzuigduur: 180s om 3 tentvolumes te verversen zonder RV < 85%.",
-                    ruleEngineAction: "Regelsysteem schakelde afzuiging na 3 minuten uit.",
-                    agreementScorePct: 95,
-                    executedByNode: "iPhone Neural Engine (Edge Node)"
-                ),
-                MycoAICoPilotInsight(
-                    title: "VPD Dag/Nacht Overgang",
-                    aiPrediction: "Temp daalt 1.2°C; vochtvraag daalt naar 86% om condensdruppels te voorkomen.",
-                    ruleEngineAction: "Nachttarget 21.0°C actief; bevochtiger hysterese aangepast.",
-                    agreementScorePct: 92,
-                    executedByNode: "Pi 3B Hub (Coordinator)"
+                    title: "Regelsysteem Actief (Fase 1 Co-Pilot)",
+                    aiPrediction: "Kweekruimte-ervaringen worden op de Pi gelogd voor toekomstige Custom LLM training.",
+                    ruleEngineAction: "Pi Autopilot bewaakt temperatuur, RV, mist-lockout en FAE-ventilatie 24/7.",
+                    agreementScorePct: 100,
+                    executedByNode: "Raspberry Pi 3B Mainframe"
                 )
             ]
         }
@@ -332,29 +559,19 @@ public struct MycoMeshClusterHUDView: View {
     @ObservedObject var coordinator = MycoMeshAIComputeCoordinator.shared
     @EnvironmentObject var store: MycoStore
     @Environment(\.dismiss) private var dismiss
-    
+
     public init() {}
-    
+
     public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // Header Banner
                     clusterOverviewBanner
-                    
-                    // Device Contribution Toggle (Spaar batterij op telefoon)
                     deviceComputeContributionCard
-                    
-                    // Pooled Compute Metrics
                     pooledComputeCards
-                    
-                    // Co-Pilot vs Future Autonomous Toggle
+                    chamberLearningCard
                     architectureModeCard
-                    
-                    // Connected Swarm Nodes List
                     swarmNodesSection
-                    
-                    // Parallel Co-Pilot Learning Log
                     coPilotInsightsSection
                 }
                 .padding(.horizontal, 16)
@@ -362,9 +579,31 @@ public struct MycoMeshClusterHUDView: View {
             }
             .scrollContentBackground(.hidden)
             .background(MycoTheme.bg.ignoresSafeArea())
-            .navigationTitle(store.t(nl: "MycoMesh AI Compute Cluster", en: "MycoMesh AI Compute Cluster"))
+            .navigationTitle(store.t(nl: "MycoMesh AI Cluster", en: "MycoMesh AI Cluster"))
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                await coordinator.syncMeshWithPiCoordinator(
+                    preferredHosts: store.candidatePiHubIPs,
+                    port: store.db.environmentConfig.effectivePiHubPort
+                )
+            }
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        Task {
+                            await coordinator.syncMeshWithPiCoordinator(
+                                preferredHosts: store.candidatePiHubIPs,
+                                port: store.db.environmentConfig.effectivePiHubPort
+                            )
+                        }
+                    } label: {
+                        if coordinator.isScanningMesh {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.t(nl: "Gereed", en: "Done")) {
                         dismiss()
@@ -375,7 +614,7 @@ public struct MycoMeshClusterHUDView: View {
             }
         }
     }
-    
+
     // MARK: - Header Banner
     private var clusterOverviewBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -388,13 +627,13 @@ public struct MycoMeshClusterHUDView: View {
                         .font(.title3)
                         .foregroundColor(Color.purple)
                 }
-                
+
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(store.t(nl: "Gedistribueerde Mesh AI", en: "Distributed Mesh AI"))
+                        Text(store.t(nl: "Pi Mainframe & Edge Mesh", en: "Pi Mainframe & Edge Mesh"))
                             .font(.headline.bold())
                             .foregroundColor(.white)
-                        Text("BÈTA")
+                        Text("FASE 1")
                             .font(.system(size: 9, weight: .black))
                             .foregroundColor(.white)
                             .padding(.horizontal, 6)
@@ -403,27 +642,31 @@ public struct MycoMeshClusterHUDView: View {
                             .cornerRadius(4)
                     }
                     Text(store.t(
-                        nl: "Rekenkracht van je Pi 3B, iPhone en Mac gebundeld via Tailscale.",
-                        en: "Computing power of your Pi 3B, iPhone and Mac pooled via Tailscale."
+                        nl: "Pi 3B als hoofdframe + Camera-iPhone voor rekenkracht + Galaxy S6 Kiosk.",
+                        en: "Pi 3B mainframe + Camera iPhone compute + Galaxy S6 Kiosk."
                     ))
                     .font(.caption)
                     .foregroundColor(MycoTheme.textSecondary)
                 }
             }
-            
+
             Divider().background(MycoTheme.border)
-            
+
             HStack {
                 HStack(spacing: 6) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .foregroundColor(Color.green)
-                    Text("\(coordinator.activeComputeNodesCount) " + store.t(nl: "Reken-Nodes Actief in Mesh", en: "Compute Nodes Active in Mesh"))
-                        .font(.caption.bold())
-                        .foregroundColor(Color.green)
+                    Image(systemName: coordinator.isPiMeshConnected ? "antenna.radiowaves.left.and.right" : "wifi.slash")
+                        .foregroundColor(coordinator.isPiMeshConnected ? Color.green : Color.orange)
+                    Text(
+                        coordinator.isPiMeshConnected
+                        ? "\(coordinator.activeComputeNodesCount) " + store.t(nl: "Reken-Nodes • Pi Live (\(coordinator.connectedPiHost ?? ""))", en: "Compute Nodes • Pi Live (\(coordinator.connectedPiHost ?? ""))")
+                        : store.t(nl: "Pi Mesh Offline (Lokaal Overzicht)", en: "Pi Mesh Offline (Local View)")
+                    )
+                    .font(.caption.bold())
+                    .foregroundColor(coordinator.isPiMeshConnected ? Color.green : Color.orange)
                 }
-                
+
                 Spacer()
-                
+
                 if let hb = coordinator.lastMeshHeartbeat {
                     Text(hb.formatted(date: .omitted, time: .standard))
                         .font(.caption2.monospaced())
@@ -439,8 +682,8 @@ public struct MycoMeshClusterHUDView: View {
                 .stroke(Color.purple.opacity(0.35), lineWidth: 1)
         )
     }
-    
-    // MARK: - Device Compute Contribution Card (Aan/Uitzetten per apparaat)
+
+    // MARK: - Device Compute Contribution Card
     private var deviceComputeContributionCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: $coordinator.isLocalComputeContributionEnabled) {
@@ -455,14 +698,18 @@ public struct MycoMeshClusterHUDView: View {
                         .font(.subheadline.bold())
                         .foregroundColor(.white)
                     }
-                    
+
                     Text(store.t(
                         nl: coordinator.isLocalComputeContributionEnabled
-                            ? "✅ Dit toestel stelt zijn Apple Silicon NPU & CPU beschikbaar voor de Mesh."
-                            : "⏸️ Rekenkracht uitgeschakeld. Je telefoon verbruikt minder batterij en fungeert puur als controller.",
+                            ? (coordinator.isThermallyThrottled
+                               ? "🌡️ Toestel is warm: AI tijdelijk gepauzeerd zodat livestream soepel blijft."
+                               : "✅ Stelt vrije Neural Engine & CPU beschikbaar (lage prioriteit, livestream heeft voorrang).")
+                            : "⏸️ Rekenkracht uitgeschakeld. Dit toestel spaart batterij en fungeert puur als monitor/controller.",
                         en: coordinator.isLocalComputeContributionEnabled
-                            ? "✅ This device contributes its Apple Silicon NPU & CPU to the Mesh."
-                            : "⏸️ Compute disabled. Phone saves battery and acts purely as controller."
+                            ? (coordinator.isThermallyThrottled
+                               ? "🌡️ Device is warm: AI paused to protect livestream performance."
+                               : "✅ Contributes idle Neural Engine & CPU (low priority, livestream always prioritized).")
+                            : "⏸️ Compute disabled. Saves battery and acts purely as monitor/controller."
                     ))
                     .font(.caption2)
                     .foregroundColor(MycoTheme.textSecondary)
@@ -478,11 +725,10 @@ public struct MycoMeshClusterHUDView: View {
                 .stroke(coordinator.isLocalComputeContributionEnabled ? Color.purple.opacity(0.3) : Color.white.opacity(0.1), lineWidth: 1)
         )
     }
-    
+
     // MARK: - Pooled Compute Metrics
     private var pooledComputeCards: some View {
         HStack(spacing: 10) {
-            // CPU Cores
             VStack(alignment: .leading, spacing: 4) {
                 Text(store.t(nl: "CPU Rekenkernen", en: "CPU Cores"))
                     .font(.system(size: 10, weight: .semibold))
@@ -495,7 +741,7 @@ public struct MycoMeshClusterHUDView: View {
                         .font(.caption2)
                         .foregroundColor(MycoTheme.textSecondary)
                 }
-                Text(store.t(nl: "Pi 3B + Apple Silicon", en: "Pi 3B + Apple Silicon"))
+                Text("Pi 3B + Edge")
                     .font(.system(size: 9))
                     .foregroundColor(Color.cyan.opacity(0.8))
             }
@@ -503,10 +749,9 @@ public struct MycoMeshClusterHUDView: View {
             .padding(12)
             .background(MycoTheme.card)
             .cornerRadius(12)
-            
-            // Neural Engine
+
             VStack(alignment: .leading, spacing: 4) {
-                Text(store.t(nl: "Neural Engine", en: "Neural Engine"))
+                Text("Neural Engine")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(MycoTheme.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -517,7 +762,7 @@ public struct MycoMeshClusterHUDView: View {
                         .font(.caption2)
                         .foregroundColor(MycoTheme.textSecondary)
                 }
-                Text(store.t(nl: "Apple NPU Hardware", en: "Apple NPU Hardware"))
+                Text("Apple NPU")
                     .font(.system(size: 9))
                     .foregroundColor(Color.purple.opacity(0.8))
             }
@@ -525,10 +770,9 @@ public struct MycoMeshClusterHUDView: View {
             .padding(12)
             .background(MycoTheme.card)
             .cornerRadius(12)
-            
-            // Pooled RAM
+
             VStack(alignment: .leading, spacing: 4) {
-                Text(store.t(nl: "Gedeeld Geheugen", en: "Pooled RAM"))
+                Text(store.t(nl: "Gedeeld RAM", en: "Pooled RAM"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(MycoTheme.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -539,7 +783,7 @@ public struct MycoMeshClusterHUDView: View {
                         .font(.caption2)
                         .foregroundColor(MycoTheme.textSecondary)
                 }
-                Text(store.t(nl: "Dynamisch Verdeeld", en: "Dynamically Allocated"))
+                Text(store.t(nl: "Beschikbaar", en: "Available"))
                     .font(.system(size: 9))
                     .foregroundColor(Color.green.opacity(0.8))
             }
@@ -549,32 +793,73 @@ public struct MycoMeshClusterHUDView: View {
             .cornerRadius(12)
         }
     }
-    
-    // MARK: - Architecture Mode Card (Co-Pilot vs Future Autonomous)
+
+    // MARK: - Chamber Physics Data Logger Card
+    private var chamberLearningCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "waveform.path.ecg")
+                    .foregroundColor(Color.cyan)
+                Text(store.t(nl: "Pi Tent-Geheugen (Trainingsdata)", en: "Pi Chamber Memory (Training Data)"))
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                Spacer()
+                Text("\(coordinator.chamberStats.totalExperiences) " + store.t(nl: "events", en: "events"))
+                    .font(.caption2.monospaced().bold())
+                    .foregroundColor(Color.cyan)
+            }
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.t(nl: "Gem. Bevochtiger-effect", en: "Avg Humidifier Gain"))
+                        .font(.system(size: 10))
+                        .foregroundColor(MycoTheme.textSecondary)
+                    Text(coordinator.chamberStats.avgHumidifierDeltaPct.map { String(format: "%+.1f%% RV", $0) } ?? "—")
+                        .font(.caption.bold().monospaced())
+                        .foregroundColor(Color.green)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.t(nl: "Gem. FAE-daling", en: "Avg FAE Drop"))
+                        .font(.system(size: 10))
+                        .foregroundColor(MycoTheme.textSecondary)
+                    Text(coordinator.chamberStats.avgFaeDeltaPct.map { String(format: "%+.1f%% RV", $0) } ?? "—")
+                        .font(.caption.bold().monospaced())
+                        .foregroundColor(Color.orange)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .background(MycoTheme.card)
+        .cornerRadius(14)
+    }
+
+    // MARK: - Architecture Mode Card
     private var architectureModeCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "arrow.triangle.merge")
                     .foregroundColor(MycoTheme.amber)
-                Text(store.t(nl: "Strategie: Veiligheid Nu, Simpliciteit Later", en: "Strategy: Safety Now, Simplicity Later"))
+                Text(store.t(nl: "Architectuur: Regelsysteem Nu, Custom LLM Straks", en: "Architecture: Rule Engine Now, Custom LLM Next"))
                     .font(.subheadline.bold())
                     .foregroundColor(.white)
             }
-            
-            // Phase 1 Co-Pilot (Active)
+
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: coordinator.isCoPilotActive ? "checkmark.circle.fill" : "circle")
                     .foregroundColor(Color.green)
                     .font(.headline)
                     .padding(.top, 2)
-                
+
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(store.t(nl: "Fase 1: Co-Pilot Modus (Nu Actief)", en: "Phase 1: Co-Pilot Mode (Active Now)"))
+                    Text(store.t(nl: "Fase 1: Regelsysteem + Data Logging (Nu Actief)", en: "Phase 1: Rule Engine + Data Logging (Active Now)"))
                         .font(.footnote.bold())
                         .foregroundColor(.white)
                     Text(store.t(
-                        nl: "Het beproefde regelsysteem (timers, hysterese en beveiligingen) houdt de fysieke controle. De AI draait parallel mee, leert kweekpatronen en toont voorspellingen.",
-                        en: "The proven rule engine (timers, hysteresis, interlocks) maintains physical control. The AI runs in parallel, learns patterns, and presents predictions."
+                        nl: "De Pi stuurt veilig op vaste regels en verzamelt ondertussen echte klimaatdata uit jouw tent.",
+                        en: "The Pi controls safely via rules while logging real chamber climate outcomes."
                     ))
                     .font(.caption2)
                     .foregroundColor(MycoTheme.textSecondary)
@@ -583,21 +868,20 @@ public struct MycoMeshClusterHUDView: View {
             .padding(10)
             .background(Color.green.opacity(0.08))
             .cornerRadius(10)
-            
-            // Phase 2 Autonomous Supreme (Future)
+
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: coordinator.isAutonomousAISupremeActive ? "checkmark.circle.fill" : "lock.fill")
                     .foregroundColor(coordinator.isAutonomousAISupremeActive ? Color.purple : Color.gray)
                     .font(.headline)
                     .padding(.top, 2)
-                
+
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
-                        Text(store.t(nl: "Fase 2: Volledig Autonoom MycoOS (Toekomst)", en: "Phase 2: Fully Autonomous MycoOS (Future)"))
+                        Text(store.t(nl: "Fase 2: Custom Mesh LLM (Volgende Stap)", en: "Phase 2: Custom Mesh LLM (Next Step)"))
                             .font(.footnote.bold())
                             .foregroundColor(coordinator.isAutonomousAISupremeActive ? .white : MycoTheme.textSecondary)
                         Spacer()
-                        Text(store.t(nl: "In Training", en: "Training"))
+                        Text(store.t(nl: "In Opbouw", en: "Building"))
                             .font(.system(size: 9, weight: .bold))
                             .foregroundColor(MycoTheme.amber)
                             .padding(.horizontal, 5)
@@ -606,8 +890,8 @@ public struct MycoMeshClusterHUDView: View {
                             .cornerRadius(4)
                     }
                     Text(store.t(
-                        nl: "Zodra de AI bewezen stabiel is, neemt zij de regels over. Alle 50 losse instellingen verdwijnen: je vult alleen je soort + fase in, en de Mesh AI regelt alles zelflerend.",
-                        en: "Once the AI proves stable, it takes over the rules. All 50 granular settings disappear: enter species + stage, and Mesh AI controls everything adaptively."
+                        nl: "De Camera-iPhone (Edge AI) analyseert de Pi-historie en stuurt slimme voorspellingen terug naar de Pi.",
+                        en: "The Camera iPhone (Edge AI) analyzes Pi history and sends smart predictions back to the Pi."
                     ))
                     .font(.caption2)
                     .foregroundColor(MycoTheme.textSecondary)
@@ -621,14 +905,14 @@ public struct MycoMeshClusterHUDView: View {
         .background(MycoTheme.card)
         .cornerRadius(14)
     }
-    
+
     // MARK: - Swarm Nodes List
     private var swarmNodesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(store.t(nl: "Gekoppelde Mesh Nodes", en: "Connected Mesh Nodes"))
+            Text(store.t(nl: "Gekoppelde Apparaten in Mesh", en: "Connected Mesh Devices"))
                 .font(.subheadline.bold())
                 .foregroundColor(.white)
-            
+
             ForEach(coordinator.nodes) { node in
                 HStack(spacing: 12) {
                     ZStack {
@@ -639,35 +923,27 @@ public struct MycoMeshClusterHUDView: View {
                             .font(.subheadline)
                             .foregroundColor(node.badgeColor)
                     }
-                    
+
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(node.deviceName)
                                 .font(.footnote.bold())
                                 .foregroundColor(.white)
                             if node.isCoordinator {
-                                Text("COORDINATOR")
-                                    .font(.system(size: 8, weight: .black))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.red)
-                                    .cornerRadius(3)
+                                badgeTag("MAINFRAME", color: .red)
+                            } else if node.platformType.lowercased() == "android" {
+                                badgeTag("KIOSK", color: .teal)
+                            } else if node.isDedicatedCamera && node.isComputeContributor {
+                                badgeTag("CAM + AI", color: .purple)
                             } else if !node.isComputeContributor {
-                                Text("VIEWER")
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.gray)
-                                    .cornerRadius(3)
+                                badgeTag("VIEWER", color: .gray)
                             }
                         }
-                        
+
                         Text(node.assignedRole)
                             .font(.caption2)
                             .foregroundColor(node.isComputeContributor ? MycoTheme.blue : MycoTheme.textSecondary)
-                        
+
                         HStack(spacing: 8) {
                             if node.isComputeContributor {
                                 Text("CPU: \(node.cpuCores)c")
@@ -682,15 +958,15 @@ public struct MycoMeshClusterHUDView: View {
                                         .foregroundColor(Color.purple)
                                 }
                             } else {
-                                Text("Geen rekenbelasting")
+                                Text(store.t(nl: "Geen AI-belasting", en: "Zero AI load"))
                                     .font(.system(size: 10))
                                     .foregroundColor(Color.orange)
                             }
                         }
                     }
-                    
+
                     Spacer()
-                    
+
                     Circle()
                         .fill(node.isOnline ? Color.green : Color.gray)
                         .frame(width: 9, height: 9)
@@ -701,12 +977,22 @@ public struct MycoMeshClusterHUDView: View {
             }
         }
     }
-    
+
+    private func badgeTag(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 8, weight: .black))
+            .foregroundColor(.white)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(color)
+            .cornerRadius(3)
+    }
+
     // MARK: - Co-Pilot Learning Log
     private var coPilotInsightsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(store.t(nl: "Co-Pilot Leerinformatie & Vergelijkingen", en: "Co-Pilot Learning & Comparisons"))
+                Text(store.t(nl: "Co-Pilot Logboek", en: "Co-Pilot Log"))
                     .font(.subheadline.bold())
                     .foregroundColor(.white)
                 Spacer()
@@ -714,7 +1000,7 @@ public struct MycoMeshClusterHUDView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(Color.green)
             }
-            
+
             ForEach(coordinator.coPilotInsights) { insight in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -722,11 +1008,11 @@ public struct MycoMeshClusterHUDView: View {
                             .font(.footnote.bold())
                             .foregroundColor(.white)
                         Spacer()
-                        Text("\(insight.agreementScorePct)% Overeenkomst")
+                        Text("\(insight.agreementScorePct)%")
                             .font(.caption2.bold())
                             .foregroundColor(insight.agreementScorePct > 90 ? Color.green : MycoTheme.amber)
                     }
-                    
+
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(alignment: .top, spacing: 5) {
                             Text("AI:")
@@ -745,7 +1031,7 @@ public struct MycoMeshClusterHUDView: View {
                                 .foregroundColor(MycoTheme.textSecondary)
                         }
                     }
-                    
+
                     HStack {
                         Image(systemName: "cpu")
                             .font(.system(size: 9))

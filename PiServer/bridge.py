@@ -565,7 +565,14 @@ def switch_internal(device_id: str, on: bool, trigger: str = "Handmatig", dev_ty
             print(f"🍃 [Pi Interlock] FAE Ventilatie beëindigd op {datetime.now().strftime('%H:%M:%S')}. Optimale optische scan-window actief!")
 
     # Physical Execution
-    return _execute_tuya_switch(dev, on, trigger)
+    res = _execute_tuya_switch(dev, on, trigger)
+    if res.get("success"):
+        try:
+            from mesh_coordinator import record_relay_event
+            record_relay_event(dev.get("name", device_id), d_type, on, trigger)
+        except Exception:
+            pass
+    return res
 
 def run_autopilot_tick():
     sched_data = load_schedules()
@@ -957,6 +964,11 @@ def record_climate_reading(reading: ClimateReadingPayload):
         os.replace(tmp, scan_path)
     except Exception:
         pass
+    try:
+        from mesh_coordinator import record_climate_sample
+        record_climate_sample(rec)
+    except Exception:
+        pass
     print(f"📊 [Pi Hub] Nieuwe klimaatmeting ontvangen ({rec['source']}): {reading.humidity}% RV, {reading.temperature}°C")
     return {"success": True, "reading": rec}
 
@@ -1256,6 +1268,13 @@ try:
     print("🔐 [Pi Auth] Web-wachtwoordbeveiliging geactiveerd (sessie-cookie vereist voor web & browser)")
 except Exception as e:
     print(f"⚠️ [Pi Auth] Kon kiosk_auth niet registreren: {e}")
+
+try:
+    from mesh_coordinator import register_mesh_routes
+    register_mesh_routes(app, STORAGE_DIR, CLIMATE_STATE, get_hub_ip)
+    print("🧠 [Pi Mesh] Distributed Mesh AI Coordinator geregistreerd op /api/mesh/*")
+except Exception as e:
+    print(f"⚠️ [Pi Mesh] Kon mesh_coordinator niet registreren: {e}")
 
 
 @app.get("/camera/status")
