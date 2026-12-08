@@ -52,10 +52,12 @@ Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaa
 
 ## 3. Openstaande Punten / Volgende Stappen (TODO)
 
-- [ ] **Deploy naar Raspberry Pi & Testen met Live Camera-iPhone**:
-  - `PiServer/mesh_coordinator.py` en `PiServer/bridge.py` op de Raspberry Pi uitrollen en draaien met echte Tuya-stekkers & optische hygrometer zodat `mesh_experiences.json` zich vult.
+- [x] **Raspberry Pi Live Bijgewerkt (`192.168.50.115:8088`)**:
+  - `PiServer/bridge.py` en `PiServer/mesh_coordinator.py` uitgerold op `Pi-Lab` (`mycolab-hub.service` actief, `/api/mesh/nodes` & `/api/mesh/context` live online; backup op `/mnt/pi-storage/backups/bridge.py.pre_mesh_20261209`).
+- [ ] **iPhones Bijwerken & Live Testen**:
+  - De nieuwe `MycoLab` app installeren op de Persoonlijke iPhone (`iPhone 12 Pro`) en Camera-iPhone (`iPhone 12 Pro Max`).
 - [ ] **Optioneel: `.mlpackage` & `mlx-lm` LoRA Draaien op M1 Pro Mac**:
   - Installeer eenmalig `coremltools scikit-learn numpy` op de Mac, draai `MeshAITraining/build_dataset.py --pi-host <PI-IP>` + `train_and_export.py` en importeer `MycoMeshCoPilot.mlpackage` op de Camera-iPhone.
-- [ ] **Commit & Push Stap 2 naar `origin/main`**.
+- [x] **Commit & Push Stap 2 naar `origin/main`** (`00584a5` & `0df0568`).
 - [ ] **Custom Mesh AI — Stap 3: Fase 2 Validatie**:
   - Zodra `ready_for_phase2 == true` op basis van echte tentdata en >=88% overeenkomst, gecontroleerde dynamische sturing door de Custom AI activeren binnen de Pi hardware-interlocks.
