@@ -1366,141 +1366,13 @@ struct QRCodeSettingsSubmenuView: View {
     }
 }
 
-// MARK: - 7. USER PRESETS SUBMENU
-struct UserPresetsSubmenuView: View {
-    @EnvironmentObject var store: MycoStore
-    
-    @State private var newPresetName = ""
-    @State private var newPresetCat: PresetCategory = .container
-    @State private var newPresetDetails = ""
-    @State private var showConfirmClearAll = false
-    
-    var body: some View {
-        Form {
-            if store.db.presets.isEmpty {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Image(systemName: "pencil.and.list.clipboard")
-                                .foregroundColor(MycoTheme.green)
-                            Text(store.t(nl: "Volledig Blanco (Geen Presets)", en: "Completely Blank (No Presets)"))
-                                .font(.subheadline.bold())
-                                .foregroundColor(.white)
-                        }
-                        Text(store.t(
-                            nl: "Er zijn geen vaste presets geladen. Je hebt de volledige vrijheid om alle potten, zakken en recepten zelf in te voeren.",
-                            en: "No fixed presets loaded. You have complete freedom to define all jars, bags, and recipes yourself."
-                        ))
-                        .font(.caption2)
-                        .foregroundColor(MycoTheme.textSecondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-            } else {
-                Section(header: HStack {
-                    Text(store.t(nl: "Opgeslagen Presets", en: "Saved Presets"))
-                    Spacer()
-                    Button(role: .destructive) {
-                        showConfirmClearAll = true
-                    } label: {
-                        Text(store.t(nl: "Wis Alles (Blanco)", en: "Clear All (Blank)"))
-                            .font(.caption.bold())
-                            .foregroundColor(MycoTheme.red)
-                    }
-                }) {
-                    ForEach(store.db.presets) { p in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(p.category.localized(isEnglish: store.isEnglish)): \(store.localizePresetName(p.name))")
-                                    .font(.caption.bold())
-                                    .foregroundColor(.white)
-                                if !p.details.isEmpty {
-                                    Text(store.localizePresetNotes(p.details))
-                                        .font(.caption2)
-                                        .foregroundColor(MycoTheme.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            Button(role: .destructive) {
-                                withAnimation {
-                                    store.deletePreset(id: p.id)
-                                }
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                                    .foregroundColor(MycoTheme.red)
-                            }
-                        }
-                    }
-                    .onDelete { indexSet in
-                        for idx in indexSet {
-                            if idx < store.db.presets.count {
-                                store.deletePreset(id: store.db.presets[idx].id)
-                            }
-                        }
-                    }
-                }
-            }
-            
-            Section(header: Text(store.t(nl: "Nieuwe Preset Toevoegen", en: "Add New Preset"))) {
-                Picker(store.t(nl: "Categorie", en: "Category"), selection: $newPresetCat) {
-                    ForEach(PresetCategory.allCases, id: \.self) { c in
-                        Text(c.localized(isEnglish: store.isEnglish)).tag(c)
-                    }
-                }
-                TextField(store.t(nl: "Naam (bijv. 5L Ikea Samla)", en: "Name (e.g. 5L Ikea Samla)"), text: $newPresetName)
-                TextField(store.t(nl: "Details (optioneel)", en: "Details (optional)"), text: $newPresetDetails)
-                
-                Button {
-                    let clean = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !clean.isEmpty else { return }
-                    let p = UserPreset(category: newPresetCat, name: clean, details: newPresetDetails.trimmingCharacters(in: .whitespacesAndNewlines))
-                    store.db.presets.append(p)
-                    store.save()
-                    newPresetName = ""
-                    newPresetDetails = ""
-                } label: {
-                    HStack {
-                        Image(systemName: "plus.circle.fill")
-                        Text(store.t(nl: "Preset Opslaan", en: "Save Preset"))
-                    }
-                    .font(.caption.bold())
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty ? Color.gray : MycoTheme.blue)
-                    .cornerRadius(8)
-                }
-                .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(MycoTheme.bg.ignoresSafeArea())
-        .navigationTitle(store.t(nl: "Kweek- & Container Presets", en: "Grow & Container Presets"))
-        .navigationBarTitleDisplayMode(.inline)
-        .alert(store.t(nl: "Alle Presets Wissen?", en: "Clear All Presets?"), isPresented: $showConfirmClearAll) {
-            Button(store.t(nl: "Annuleer", en: "Cancel"), role: .cancel) {}
-            Button(store.t(nl: "Wis Alles (Start Blanco)", en: "Clear All (Start Blank)"), role: .destructive) {
-                withAnimation {
-                    store.db.presets.removeAll()
-                    store.save()
-                }
-            }
-        } message: {
-            Text(store.t(
-                nl: "Weet je zeker dat je alle opgeslagen presets wilt verwijderen? Je kunt daarna alle velden in de app handmatig invullen zonder vooringestelde keuzes.",
-                en: "Are you sure you want to delete all saved presets? You can then fill in all fields across the app manually without preset choices."
-            ))
-        }
-    }
-}
-
 // MARK: - 8. SMART HOME API SUBMENU (Home Assistant & Externe Webhooks)
 struct SmartHomeApiSubmenuView: View {
     @EnvironmentObject var store: MycoStore
     @State private var showCopiedAlert = false
     @State private var showTestSentAlert = false
     @State private var isShowingHomeAssistantSheet = false
+    @State private var showSmartEnvironmentHub = false
     
     var body: some View {
         Form {
@@ -1514,6 +1386,10 @@ struct SmartHomeApiSubmenuView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isShowingHomeAssistantSheet) {
             HomeAssistantYamlSheet()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showSmartEnvironmentHub) {
+            SmartEnvironmentHubView()
                 .environmentObject(store)
         }
         .alert(store.t(nl: "Gekopieerd", en: "Copied"), isPresented: $showCopiedAlert) {
@@ -1532,9 +1408,8 @@ struct SmartHomeApiSubmenuView: View {
     @ViewBuilder
     private var hubShortcutSection: some View {
         Section(header: Text(store.t(nl: "Centraal Apparatenbeheer", en: "Central Device Management"))) {
-            NavigationLink {
-                SmartEnvironmentHubView()
-                    .environmentObject(store)
+            Button {
+                showSmartEnvironmentHub = true
             } label: {
                 HStack(spacing: 12) {
                     ZStack {
@@ -1557,6 +1432,9 @@ struct SmartHomeApiSubmenuView: View {
                         .foregroundColor(MycoTheme.textSecondary)
                     }
                     Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold())
+                        .foregroundColor(MycoTheme.textSecondary)
                 }
                 .padding(.vertical, 4)
             }
@@ -1671,153 +1549,12 @@ struct BackupAndDataSubmenuView: View {
     
     var body: some View {
         Form {
-            // Status overview
-            Section(header: Text(store.t(nl: "Huidige Lab Back-up Status", en: "Current Lab Backup Status"))) {
-                let pCount = store.db.projects.count
-                let sCount = store.db.strains.count
-                let plugCount = store.db.smartDevices.count
-                let hasTuya = !store.db.environmentConfig.tuyaApiKey.isEmpty
-                
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "checkmark.shield.fill")
-                            .foregroundColor(MycoTheme.green)
-                        Text(store.t(nl: "Volledige Lab & Tuya Kluis", en: "Full Lab & Tuya Vault"))
-                            .font(.subheadline.bold())
-                            .foregroundColor(.white)
-                    }
-                    Text(store.t(
-                        nl: "\(pCount) projecten • \(sCount) soorten • \(plugCount) stekkers",
-                        en: "\(pCount) projects • \(sCount) strains • \(plugCount) plugs"
-                    ))
-                    .font(.caption)
-                    .foregroundColor(MycoTheme.textSecondary)
-                    
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(hasTuya ? MycoTheme.green : Color.orange)
-                            .frame(width: 6, height: 6)
-                        Text(hasTuya ? store.t(nl: "Tuya Koppeling Inbegrepen", en: "Tuya Connection Included") : store.t(nl: "Geen Tuya Sleutels", en: "No Tuya Keys"))
-                            .font(.caption2.bold())
-                            .foregroundColor(hasTuya ? MycoTheme.green : Color.orange)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            
-            // Backup Actions
-            Section(header: Text(store.t(nl: "Opslaan & Exporteren", en: "Save & Export"))) {
-                Button {
-                    let res = store.saveCompleteBackupToFilesAndCloud()
-                    if res.success {
-                        backupSuccessMessage = res.message
-                        showBackupSuccess = true
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "icloud.and.arrow.up.fill")
-                            .foregroundColor(MycoTheme.green)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Maak Volledig Back-up Bestand (Kluis)", en: "Create Full Backup File (Vault)"))
-                            .font(.subheadline.bold())
-                            .foregroundColor(.white)
-                    }
-                    .padding(.vertical, 2)
-                }
-                
-                ShareLink(item: store.exportBackupFileURL()) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "square.and.arrow.up")
-                            .foregroundColor(MycoTheme.blue)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Exporteer / Deel Back-upbestand (JSON)", en: "Export / Share Backup File (JSON)"))
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            
-            // Restore Actions
-            Section(header: Text(store.t(nl: "Herstellen", en: "Restore"))) {
-                Button {
-                    do {
-                        let res = try store.restoreLatestBackupFromCloudOrFiles()
-                        let tuyaMsg = res.hasTuya ? store.t(nl: " én Tuya verbinding hersteld", en: " and Tuya credentials restored") : ""
-                        restoreSuccessMessage = store.t(
-                            nl: "✅ Meest recente back-up hersteld! (\(res.projectsCount) projecten, \(res.devicesCount) stekkers\(tuyaMsg)).",
-                            en: "✅ Latest backup restored! (\(res.projectsCount) projects, \(res.devicesCount) plugs\(tuyaMsg))."
-                        )
-                        showRestoreSuccess = true
-                    } catch {
-                        restoreErrorMessage = error.localizedDescription
-                        showRestoreError = true
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "arrow.triangle.2.circlepath.icloud.fill")
-                            .foregroundColor(MycoTheme.blue)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Herstel Meest Recente iCloud Back-up", en: "Restore Latest iCloud Backup"))
-                            .font(.subheadline.bold())
-                            .foregroundColor(MycoTheme.blue)
-                    }
-                    .padding(.vertical, 2)
-                }
-                
-                Button {
-                    showFileImporter = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "folder.fill")
-                            .foregroundColor(MycoTheme.amber)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Kies & Herstel Specifiek JSON Bestand...", en: "Pick & Restore Specific JSON File..."))
-                            .font(.subheadline)
-                            .foregroundColor(MycoTheme.amber)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            
-            // Starter Pack
-            Section(header: Text(store.t(nl: "Starterspakket", en: "Starter Pack"))) {
-                Button {
-                    store.seedDefaultData(packageType: .allRound, force: true)
-                    MycoSyncManager.shared.triggerToast(message: store.t(
-                        nl: "Starterspakket ingeladen (5 soorten, 11 presets & 8 voorraaditems)!",
-                        en: "Starter pack loaded (5 strains, 11 presets & 8 supply items)!"
-                    ))
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "sparkles.rectangle.stack.fill")
-                            .foregroundColor(MycoTheme.amber)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Laad Volledig Starterspakket (Alles)", en: "Load Full Starter Pack (All)"))
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            
+            overviewSection
+            backupActionsSection
+            restoreActionsSection
+            starterPackSection
             privacyTelemetrySection
-
-            // Danger Zone
-            Section(header: Text(store.t(nl: "Gevaarlijke Zone", en: "Danger Zone"))) {
-                Button(role: .destructive) {
-                    confirmReset = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "trash.fill")
-                            .foregroundColor(Color.red)
-                            .frame(width: 24)
-                        Text(store.t(nl: "Wis Alle Lab Data (Schone Start)", en: "Wipe All Lab Data (Clean Slate)"))
-                            .foregroundColor(Color.red)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
+            dangerZoneSection
         }
         .scrollContentBackground(.hidden)
         .background(MycoTheme.bg.ignoresSafeArea())
@@ -1877,6 +1614,178 @@ struct BackupAndDataSubmenuView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(restoreErrorMessage)
+        }
+    }
+    
+    @ViewBuilder
+    private var overviewSection: some View {
+        Section(header: Text(store.t(nl: "Huidige Lab Back-up Status", en: "Current Lab Backup Status"))) {
+            let pCount = store.db.projects.count
+            let sCount = store.db.strains.count
+            let plugCount = store.db.smartDevices.count
+            let hasTuya = !store.db.environmentConfig.tuyaApiKey.isEmpty
+            
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "checkmark.shield.fill")
+                        .foregroundColor(MycoTheme.green)
+                    Text(store.t(nl: "Volledige Lab & Tuya Kluis", en: "Full Lab & Tuya Vault"))
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                }
+                Text("\(pCount) " + store.t(nl: "projecten • ", en: "projects • ") + "\(sCount) " + store.t(nl: "soorten • ", en: "strains • ") + "\(plugCount) " + store.t(nl: "stekkers", en: "plugs"))
+                    .font(.caption)
+                    .foregroundColor(MycoTheme.textSecondary)
+                
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(hasTuya ? MycoTheme.green : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text(hasTuya ? store.t(nl: "Tuya Koppeling Inbegrepen", en: "Tuya Connection Included") : store.t(nl: "Geen Tuya Sleutels", en: "No Tuya Keys"))
+                        .font(.caption2.bold())
+                        .foregroundColor(hasTuya ? MycoTheme.green : Color.orange)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var backupActionsSection: some View {
+        Section(header: Text(store.t(nl: "Opslaan & Exporteren", en: "Save & Export"))) {
+            Button {
+                let res = store.saveCompleteBackupToFilesAndCloud()
+                if res.success {
+                    backupSuccessMessage = res.message
+                    showBackupSuccess = true
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "icloud.and.arrow.up.fill")
+                        .foregroundColor(MycoTheme.green)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Maak Volledig Back-up Bestand (Kluis)", en: "Create Full Backup File (Vault)"))
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                }
+                .padding(.vertical, 2)
+            }
+            
+            ShareLink(item: store.exportBackupFileURL()) {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.and.arrow.up")
+                        .foregroundColor(MycoTheme.blue)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Exporteer / Deel Back-upbestand (JSON)", en: "Export / Share Backup File (JSON)"))
+                        .font(.subheadline)
+                        .foregroundColor(.white)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var restoreActionsSection: some View {
+        Section(header: Text(store.t(nl: "Herstellen", en: "Restore"))) {
+            Button {
+                store.showCloudBackupPicker = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "list.bullet.indent")
+                        .foregroundColor(MycoTheme.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.t(nl: "Bekijk Alle Toestel & Cloud Back-ups (Keuzemenu)", en: "View All Device & Cloud Backups (Selection Menu)"))
+                            .font(.subheadline.bold())
+                            .foregroundColor(.white)
+                        Text(store.t(nl: "Kies specifiek snapshot per apparaat of datum om te herstellen of samenvoegen", en: "Choose specific snapshot per device or date to restore or merge"))
+                            .font(.caption2)
+                            .foregroundColor(MycoTheme.textSecondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Button {
+                do {
+                    let res = try store.restoreLatestBackupFromCloudOrFiles()
+                    let tuyaMsg = res.hasTuya ? store.t(nl: " én Tuya verbinding hersteld", en: " and Tuya credentials restored") : ""
+                    restoreSuccessMessage = store.t(
+                        nl: "✅ Meest recente back-up hersteld! (\(res.projectsCount) projecten, \(res.devicesCount) stekkers\(tuyaMsg)).",
+                        en: "✅ Latest backup restored! (\(res.projectsCount) projects, \(res.devicesCount) plugs\(tuyaMsg))."
+                    )
+                    showRestoreSuccess = true
+                } catch {
+                    restoreErrorMessage = error.localizedDescription
+                    showRestoreError = true
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.triangle.2.circlepath.icloud.fill")
+                        .foregroundColor(MycoTheme.blue)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Herstel Meest Recente iCloud Back-up", en: "Restore Latest iCloud Backup"))
+                        .font(.subheadline.bold())
+                        .foregroundColor(MycoTheme.blue)
+                }
+                .padding(.vertical, 2)
+            }
+            
+            Button {
+                showFileImporter = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill")
+                        .foregroundColor(MycoTheme.amber)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Kies & Herstel Specifiek JSON Bestand...", en: "Pick & Restore Specific JSON File..."))
+                        .font(.subheadline)
+                        .foregroundColor(MycoTheme.amber)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var starterPackSection: some View {
+        Section(header: Text(store.t(nl: "Starterspakket", en: "Starter Pack"))) {
+            Button {
+                store.seedDefaultData(packageType: .allRound, force: true)
+                MycoSyncManager.shared.triggerToast(message: store.t(
+                    nl: "Starterspakket ingeladen (5 soorten, 11 presets & 8 voorraaditems)!",
+                    en: "Starter pack loaded (5 strains, 11 presets & 8 supply items)!"
+                ))
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles.rectangle.stack.fill")
+                        .foregroundColor(MycoTheme.amber)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Laad Volledig Starterspakket (Alles)", en: "Load Full Starter Pack (All)"))
+                        .font(.subheadline)
+                        .foregroundColor(.white)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var dangerZoneSection: some View {
+        Section(header: Text(store.t(nl: "Gevaarlijke Zone", en: "Danger Zone"))) {
+            Button(role: .destructive) {
+                confirmReset = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash.fill")
+                        .foregroundColor(Color.red)
+                        .frame(width: 24)
+                    Text(store.t(nl: "Wis Alle Lab Data (Schone Start)", en: "Wipe All Lab Data (Clean Slate)"))
+                        .foregroundColor(Color.red)
+                }
+                .padding(.vertical, 2)
+            }
         }
     }
     @ViewBuilder
@@ -2428,465 +2337,3 @@ curl -X POST "https://api.mycolab.app/v1/telemetry" \\
     }
 }
 
-
-// MARK: - UNIFIED AI & AUTOMATION COMMAND CENTER VIEW (1 Centrale Hub voor Alle AI & Automatisering)
-struct MycoAIAutomationCommandCenterView: View {
-    @EnvironmentObject var store: MycoStore
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var voiceMgr = MycoCleanroomVoiceManager.shared
-    @ObservedObject private var opticalMgr = MycoOpticalHygrometerManager.shared
-    
-    @State private var showVoiceConsole = false
-    @State private var showOpticalHygrometer = false
-    @State private var showGrowSpaceConfig = false
-    @State private var showDeviceSchedules = false
-    
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                // Intro Banner
-                introBannerCard
-                
-                // STAP 1: Cleanroom Hands-Free Voice AI
-                step1VoiceCard
-                
-                // STAP 2: Optische Vision Hygrometer AI
-                step2VisionCard
-                
-                // STAP 3: Autopilot & Kweekruimte AI
-                step3AutopilotCard
-                
-                // STAP 4: Timing, Interlocks & Veiligheden (Pre-FAE Lockout, Post-FAE Herstel, Schema Ingangstijd)
-                step4TimingAndSafetyCard
-            }
-            .padding(16)
-        }
-        .background(MycoTheme.bg.ignoresSafeArea())
-        .navigationTitle(store.t(nl: "AI & Automatisering Hub", en: "AI & Automation Hub"))
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showVoiceConsole) {
-            CleanroomVoiceConsoleView()
-                .environmentObject(store)
-        }
-        .sheet(isPresented: $showOpticalHygrometer) {
-            MycoOpticalHygrometerView()
-                .environmentObject(store)
-        }
-        .sheet(isPresented: $showGrowSpaceConfig) {
-            GrowSpaceSizeAndAIClimateView()
-                .environmentObject(store)
-        }
-        .sheet(isPresented: $showDeviceSchedules) {
-            AutopilotDeviceSchedulesSheet()
-                .environmentObject(store)
-        }
-    }
-    
-    // MARK: - Banner
-    private var introBannerCard: some View {
-        MycoCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(LinearGradient(colors: [Color.purple, Color.cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 46, height: 46)
-                        Image(systemName: "sparkles")
-                            .font(.title3.bold())
-                            .foregroundColor(.white)
-                    }
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(store.t(nl: "Centrale AI & Automatisering", en: "Central AI & Automation"))
-                                .font(.headline.bold())
-                                .foregroundColor(.white)
-                            Text("4 STAPPEN")
-                                .font(.system(size: 9, weight: .black, design: .monospaced))
-                                .foregroundColor(.black)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Color.cyan)
-                                .cornerRadius(4)
-                        }
-                        
-                        Text(store.t(
-                            nl: "Alle intelligente modules, spraak, vision camera's en veiligheden op 1 overzichtelijke plek.",
-                            en: "All smart modules, voice, vision cameras and safety timing in 1 clear place."
-                        ))
-                        .font(.caption)
-                        .foregroundColor(MycoTheme.textSecondary)
-                    }
-                }
-            }
-        }
-    }
-    
-    // MARK: - Stap 1: Voice AI
-    private var step1VoiceCard: some View {
-        MycoCard {
-            VStack(alignment: .leading, spacing: 12) {
-                stepHeader(
-                    stepNum: "1",
-                    title: store.t(nl: "Cleanroom Handsfree Spraak AI", en: "Cleanroom Hands-Free Voice AI"),
-                    badge: voiceMgr.isListening ? store.t(nl: "ACTIEF", en: "ACTIVE") : store.t(nl: "STANDBY", en: "STANDBY"),
-                    badgeColor: voiceMgr.isListening ? MycoTheme.green : Color.purple,
-                    icon: "mic.fill",
-                    accentColor: Color.purple
-                )
-                
-                Text(store.t(
-                    nl: "Bedien je lab steriel en handsfree via microfoon. Vraag live waarden op of stuur apparaten aan met stemcommando's.",
-                    en: "Control your cleanroom hands-free via microphone. Check climate or trigger devices using voice commands."
-                ))
-                .font(.caption)
-                .foregroundColor(MycoTheme.textSecondary)
-                
-                HStack(spacing: 8) {
-                    Button {
-                        showVoiceConsole = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "waveform.circle.fill")
-                            Text(store.t(nl: "Open Spraak AI Console", en: "Open Voice AI Console"))
-                        }
-                        .font(.caption.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.purple)
-                        .cornerRadius(8)
-                    }
-                    
-                    Spacer()
-                    
-                    if voiceMgr.isListening {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.green).frame(width: 8, height: 8)
-                            Text(store.t(nl: "Luistert mee", en: "Listening"))
-                                .font(.caption2.bold())
-                                .foregroundColor(Color.green)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    // MARK: - Stap 2: Vision AI
-    private var step2VisionCard: some View {
-        MycoCard {
-            VStack(alignment: .leading, spacing: 12) {
-                stepHeader(
-                    stepNum: "2",
-                    title: store.t(nl: "Optische Vision Hygrometer AI", en: "Optical Vision Hygrometer AI"),
-                    badge: opticalMgr.config.isEnabled ? store.t(nl: "OCR ACTIEF", en: "OCR ACTIVE") : store.t(nl: "STANDBY", en: "STANDBY"),
-                    badgeColor: opticalMgr.config.isEnabled ? Color.cyan : Color.gray,
-                    icon: "camera.metering.matrix",
-                    accentColor: Color.cyan
-                )
-                
-                Text(store.t(
-                    nl: "Geen fysieke Wi-Fi sensor nodig: de AI leest analoge wijzers en digitale LCD-schermpjes via de kweekcamera en stuurt de Autopilot aan.",
-                    en: "No physical Wi-Fi sensor needed: the AI reads analog dial needles & digital LCDs from camera and drives Autopilot."
-                ))
-                .font(.caption)
-                .foregroundColor(MycoTheme.textSecondary)
-                
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.t(nl: "Laatste AI Visuele Meting", en: "Latest AI Visual Reading"))
-                            .font(.system(size: 10))
-                            .foregroundColor(MycoTheme.textSecondary)
-                        if let reading = opticalMgr.lastReading {
-                            Text(String(format: "%.1f%% RV", reading.humidityPct))
-                                .font(.system(.subheadline, design: .monospaced).bold())
-                                .foregroundColor(Color.cyan)
-                        } else {
-                            Text(store.t(nl: "Nog geen meting", en: "No reading yet"))
-                                .font(.caption.bold())
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    
-                    Spacer()
-                    
-                    Button {
-                        showOpticalHygrometer = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "viewfinder")
-                            Text(store.t(nl: "Configureer Meter AI", en: "Configure Meter AI"))
-                        }
-                        .font(.caption.bold())
-                        .foregroundColor(.black)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.cyan)
-                        .cornerRadius(8)
-                    }
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.04))
-                .cornerRadius(8)
-            }
-        }
-    }
-    
-    // MARK: - Stap 3: Autopilot AI
-    private var step3AutopilotCard: some View {
-        MycoCard {
-            VStack(alignment: .leading, spacing: 12) {
-                stepHeader(
-                    stepNum: "3",
-                    title: store.t(nl: "Autopilot & Kweekruimte AI", en: "Autopilot & Grow Space AI"),
-                    badge: store.db.environmentConfig.isAiClimateModelApplied ? store.t(nl: "AI ADAPTIEF", en: "AI ADAPTIVE") : store.t(nl: "STANDAARD", en: "STANDARD"),
-                    badgeColor: store.db.environmentConfig.isAiClimateModelApplied ? MycoTheme.green : MycoTheme.amber,
-                    icon: "slider.horizontal.3",
-                    accentColor: MycoTheme.green
-                )
-                
-                Text(store.t(
-                    nl: "De AI berekent de ideale verversingstijd op basis van het tentvolume en past bevochtiging aan op basis van berekende VPD curves.",
-                    en: "The AI calculates optimal refresh intervals based on chamber volume and adapts misting to VPD curves."
-                ))
-                .font(.caption)
-                .foregroundColor(MycoTheme.textSecondary)
-                
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.t(nl: "Tentvolume:", en: "Tent volume:"))
-                            .font(.system(size: 10))
-                            .foregroundColor(MycoTheme.textSecondary)
-                        let volM3 = (store.db.environmentConfig.roomLengthCm * store.db.environmentConfig.roomWidthCm * store.db.environmentConfig.roomHeightCm) / 1_000_000.0
-                        Text(String(format: "%.2f m³", volM3 > 0 ? volM3 : 1.08))
-                            .font(.system(.caption, design: .monospaced).bold())
-                            .foregroundColor(.white)
-                    }
-                    
-                    Spacer()
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.t(nl: "Doel RV:", en: "Target RH:"))
-                            .font(.system(size: 10))
-                            .foregroundColor(MycoTheme.textSecondary)
-                        Text(String(format: "%.0f%%", store.db.environmentConfig.targetHumidityPct))
-                            .font(.system(.caption, design: .monospaced).bold())
-                            .foregroundColor(MycoTheme.blue)
-                    }
-                    
-                    Spacer()
-                    
-                    Button {
-                        showGrowSpaceConfig = true
-                    } label: {
-                        Text(store.t(nl: "Ruimte Model", en: "Room Model"))
-                            .font(.caption.bold())
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(MycoTheme.green)
-                            .cornerRadius(8)
-                    }
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.04))
-                .cornerRadius(8)
-            }
-        }
-    }
-    
-    // MARK: - Stap 4: Timing, Interlocks & Veiligheden
-    private var step4TimingAndSafetyCard: some View {
-        MycoCard {
-            VStack(alignment: .leading, spacing: 14) {
-                stepHeader(
-                    stepNum: "4",
-                    title: store.t(nl: "Timing, Veiligheden & Schema Ingang", en: "Timing, Safeguards & Schedule Start"),
-                    badge: store.t(nl: "GEAVANCEERD", en: "ADVANCED"),
-                    badgeColor: MycoTheme.amber,
-                    icon: "shield.lefthalf.filled",
-                    accentColor: MycoTheme.amber
-                )
-                
-                Text(store.t(
-                    nl: "Stel in vanaf welk uur een nieuw schema actief wordt, en voorkom nevelverspilling voor en na de afzuiging.",
-                    en: "Configure effective schedule start time, and prevent moisture waste before and after exhaust."
-                ))
-                .font(.caption)
-                .foregroundColor(MycoTheme.textSecondary)
-                
-                // 1. Schema Ingangstijdstip (Effective Date & Hour)
-                VStack(alignment: .leading, spacing: 6) {
-                    let hasCustomStart = store.db.environmentConfig.scheduleEffectiveFrom != nil
-                    Toggle(isOn: Binding(
-                        get: { hasCustomStart },
-                        set: { val in
-                            store.db.environmentConfig.scheduleEffectiveFrom = val ? Date() : nil
-                            store.save()
-                        }
-                    )) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar.badge.clock")
-                                .foregroundColor(Color.cyan)
-                            Text(store.t(nl: "Algemeen Schema Ingangstijdstip", en: "Global Schedule Effective Moment"))
-                                .font(.caption.bold())
-                                .foregroundColor(.white)
-                        }
-                    }
-                    .tint(Color.cyan)
-                    
-                    if hasCustomStart {
-                        DatePicker(
-                            store.t(nl: "Klimaatschema pas actief vanaf:", en: "Climate plan effective from:"),
-                            selection: Binding(
-                                get: { store.db.environmentConfig.scheduleEffectiveFrom ?? Date() },
-                                set: { val in
-                                    store.db.environmentConfig.scheduleEffectiveFrom = val
-                                    store.save()
-                                }
-                            ),
-                            displayedComponents: [.date, .hourAndMinute]
-                        )
-                        .font(.caption)
-                        .foregroundColor(.white)
-                        
-                        Text(store.t(
-                            nl: "Nieuwe temperatuur-, vocht- en ventilatorinstellingen gaan pas op dit exacte tijdstip in.",
-                            en: "New temperature, RH and fan schedules will only take effect starting from this exact time."
-                        ))
-                        .font(.system(size: 10))
-                        .foregroundColor(MycoTheme.textSecondary)
-                    }
-                }
-                .padding(10)
-                .background(Color.cyan.opacity(0.08))
-                .cornerRadius(8)
-                
-                // 2. Pre-FAE Bevochtiging-stop
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "pause.circle.fill")
-                            .foregroundColor(MycoTheme.amber)
-                        Text(store.t(nl: "Pre-FAE Bevochtiging-stop:", en: "Pre-FAE Mist Lockout:"))
-                            .font(.caption.bold())
-                            .foregroundColor(.white)
-                        Spacer()
-                        Text("\(store.db.environmentConfig.preFaeHumidifierLockoutMinutes) " + store.t(nl: "min vóór afzuiging", en: "min before fan"))
-                            .font(.system(.caption, design: .monospaced).bold())
-                            .foregroundColor(MycoTheme.amber)
-                    }
-                    
-                    Stepper(value: Binding(
-                        get: { store.db.environmentConfig.preFaeHumidifierLockoutMinutes },
-                        set: { val in
-                            store.db.environmentConfig.preFaeHumidifierLockoutMinutes = val
-                            store.save()
-                        }
-                    ), in: 0...30, step: 5) {
-                        Text(store.t(
-                            nl: "Stopt bevochtiging 10 of 15 minuten voordat de afzuiging start zodat verse vochtige lucht niet meteen wordt weggezogen.",
-                            en: "Stops humidifier 10-15 minutes prior to exhaust so moisture isn't immediately evacuated."
-                        ))
-                        .font(.system(size: 10))
-                        .foregroundColor(MycoTheme.textSecondary)
-                    }
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(8)
-                
-                // 3. Post-FAE Vochtigheid Hersteltijd
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "humidity.fill")
-                            .foregroundColor(Color.cyan)
-                        Text(store.t(nl: "Post-FAE Vochtherstel Duur:", en: "Post-FAE Moisture Recovery:"))
-                            .font(.caption.bold())
-                            .foregroundColor(.white)
-                        Spacer()
-                        if store.db.environmentConfig.postFaeRecoveryDurationSeconds == 0 {
-                            Text(store.t(nl: "⚡ Dynamisch AI", en: "⚡ Dynamic AI"))
-                                .font(.system(.caption, design: .monospaced).bold())
-                                .foregroundColor(Color.green)
-                        } else {
-                            Text("\(store.db.environmentConfig.postFaeRecoveryDurationSeconds) " + store.t(nl: "sec hersteltijd", en: "sec recovery"))
-                                .font(.system(.caption, design: .monospaced).bold())
-                                .foregroundColor(Color.cyan)
-                        }
-                    }
-                    
-                    Stepper(value: Binding(
-                        get: { store.db.environmentConfig.postFaeRecoveryDurationSeconds },
-                        set: { val in
-                            store.db.environmentConfig.postFaeRecoveryDurationSeconds = val
-                            store.save()
-                        }
-                    ), in: 0...600, step: 30) {
-                        Text(store.t(
-                            nl: "Bepaalt hoelang de bevochtiger direct na de afzuiging aanstaat om de basisvochtigheid weer snel op peil te brengen.",
-                            en: "Configures how long the humidifier runs immediately after exhaust to quickly return RH to baseline."
-                        ))
-                        .font(.system(size: 10))
-                        .foregroundColor(MycoTheme.textSecondary)
-                    }
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.05))
-                .cornerRadius(8)
-                
-                // Button to open Device Schedules Sheet
-                Button {
-                    showDeviceSchedules = true
-                } label: {
-                    HStack {
-                        Image(systemName: "clock.arrow.2.circlepath")
-                        Text(store.t(nl: "Beheer Apparaat Schema's & Intervallen", en: "Manage Device Schedules & Intervals"))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                    }
-                    .font(.caption.bold())
-                    .foregroundColor(.white)
-                    .padding(11)
-                    .background(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .leading, endPoint: .trailing))
-                    .cornerRadius(8)
-                }
-            }
-        }
-    }
-    
-    // MARK: - Reusable Step Header
-    private func stepHeader(stepNum: String, title: String, badge: String, badgeColor: Color, icon: String, accentColor: Color) -> some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(accentColor.opacity(0.2))
-                    .frame(width: 34, height: 34)
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(accentColor)
-            }
-            
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text("STAP \(stepNum)")
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .foregroundColor(accentColor)
-                    Text(title)
-                        .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                }
-            }
-            
-            Spacer()
-            
-            Text(badge)
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundColor(badgeColor)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(badgeColor.opacity(0.15))
-                .cornerRadius(4)
-        }
-    }
-}

@@ -1335,22 +1335,25 @@ struct ModernGrowProjectCard: View {
 }
 
 // MARK: - MODERN DASHBOARD TAB VIEW
+private enum DashboardSheet: String, Identifiable {
+    case createBatch
+    case settings
+    case remoteMonitor
+    case spaceCalculator
+    case manualClimateLog
+    case maintenance
+    case tuyaLabHub
+    case cleanroomVoice
+
+    var id: String { rawValue }
+}
+
 struct ModernDashboardTabView: View {
     @EnvironmentObject var store: MycoStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     
     @State private var selectedPhaseFilter: String = "Alle Actief"
-    @State private var showCreateBatch = false
-    @State private var showSettings = false
-    @State private var showAppleAuth = false
-    @State private var showRemoteMonitor = false
-    @State private var showSpaceCalculator = false
-    @State private var showOpticalHygrometerSheet = false
-    @State private var showManualClimateLogSheet = false
-    @State private var showZoneCalibrationSheet = false
-    @State private var showMaintenanceSheet = false
-    @State private var showTuyaLabHub = false
-    @State private var showCleanroomVoice = false
+    @State private var activeDashboardSheet: DashboardSheet? = nil
     @State private var showResetDemoConfirm = false
     @State private var editingProject: GrowProject? = nil
     
@@ -1396,47 +1399,26 @@ struct ModernDashboardTabView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     
                     if store.db.isDemoMode {
                         demoModeBanner
                     }
                     
-                    // MARK: - 1. BiomeCore Cockpit Header
+                    // MARK: - 1. Clean Lab Header
                     biomeCoreHeader
                     
-                    // MARK: - 1A. BiomeCore Lab Quick-KPI Strip
-                    biomeCoreKPIStrip
-                    
-                    // MARK: - 1B. Lab Climate & Telemetry Hero Card
                     if store.db.environmentConfig.isMaintenanceModeActive {
-                        MaintenanceModeBanner(onTap: { showMaintenanceSheet = true })
+                        MaintenanceModeBanner(onTap: { activeDashboardSheet = .maintenance })
                     }
                     
+                    // MARK: - 2. Climate & VPD Card
                     LivingLabBioHeroCard(
                         activeBatches: activeBatchesCount,
-                        onLogManualClimate: { showManualClimateLogSheet = true }
+                        onLogManualClimate: { activeDashboardSheet = .manualClimateLog }
                     )
                     
-                    // MARK: - 1C. Dedicated Grow Camera Module (Only when paired or streaming)
-                    if hasConfiguredCamera {
-                        LivingGrowCameraCard(
-                            onOpenLiveMonitor: { showRemoteMonitor = true },
-                            onOpenSpaceAndClimate: { showSpaceCalculator = true }
-                        )
-                    }
-                    
-                    // MARK: - 1D. Living Smart Device Quick-Dock (Only when user has paired smart plugs)
-                    if hasSmartDevices {
-                        LivingSmartDeviceQuickDock(onOpenSmartHub: { showTuyaLabHub = true })
-                    }
-                    
-                    // MARK: - 1E. Modular Lab Expansions Banner (Zero-hardware / progressive upgrade helper)
-                    if !hasConfiguredCamera || !hasSmartDevices {
-                        modularLabExpansionCard
-                    }
-                    
-                    // MARK: - 3. Clean Phase Filter Chips
+                    // MARK: - 3. Phase Filter Chips
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(filterOptions, id: \.self) { option in
@@ -1577,13 +1559,36 @@ struct ModernDashboardTabView: View {
                         }
                     }
                     
+                    // MARK: - 5. Smart Hardware & Grow Camera (Below Batches)
+                    if hasSmartDevices || hasConfiguredCamera {
+                        Divider()
+                            .background(MycoTheme.border)
+                            .padding(.top, 4)
+                    }
+                    
+                    if hasSmartDevices {
+                        LivingSmartDeviceQuickDock(onOpenSmartHub: { activeDashboardSheet = .tuyaLabHub })
+                    }
+                    
+                    if hasConfiguredCamera {
+                        LivingGrowCameraCard(
+                            onOpenLiveMonitor: { activeDashboardSheet = .remoteMonitor },
+                            onOpenSpaceAndClimate: { activeDashboardSheet = .spaceCalculator }
+                        )
+                    }
+                    
                     Spacer(minLength: 40)
                 }
                 .padding(16)
                 .padding(.bottom, 60)
             }
+            .refreshable {
+                await store.fetchPiHubDeviceStates()
+                await store.syncSmartDevicesWithTuyaDirect(pushSchedules: false)
+                store.pollAllConnectedSensors(force: true)
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MycoLabNewBatchShortcut"))) { _ in
-                showCreateBatch = true
+                activeDashboardSheet = .createBatch
             }
             .background(MycoTheme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
@@ -1591,7 +1596,16 @@ struct ModernDashboardTabView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 12) {
                         Button {
-                            showCleanroomVoice = true
+                            activeDashboardSheet = .tuyaLabHub
+                        } label: {
+                            Image(systemName: "cpu.fill")
+                                .font(.system(size: 16))
+                                .foregroundColor(store.db.environmentConfig.isAutopilotEnabled ? MycoTheme.green : MycoTheme.textSecondary)
+                        }
+                        .accessibilityLabel(store.t(nl: "Smart Lab & Hardware Hub", en: "Smart Lab & Hardware Hub"))
+
+                        Button {
+                            activeDashboardSheet = .cleanroomVoice
                         } label: {
                             Image(systemName: "waveform.and.mic")
                                 .font(.system(size: 16))
@@ -1600,79 +1614,64 @@ struct ModernDashboardTabView: View {
                         .accessibilityLabel("Cleanroom Voice Assistant")
                         
                         Button {
-                            showSettings = true
+                            activeDashboardSheet = .settings
                         } label: {
                             Image(systemName: "gearshape.fill")
                                 .font(.system(size: 18))
                                 .foregroundColor(.white)
                         }
+                        .accessibilityLabel(store.t(nl: "Instellingen", en: "Settings"))
                     }
                 }
             }
             .navigationDestination(for: UUID.self) { projID in
                 ProjectDetailView(projectID: projID)
             }
-            .sheet(isPresented: $showCreateBatch) {
-                CreateBatchSheetView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showAppleAuth) {
-                AppleLoginSheetView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsSheetView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showRemoteMonitor) {
-                RemoteLabMonitorView()
-                    .environmentObject(store)
-            }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MycoLabOpenLiveMonitor"))) { _ in
-                showRemoteMonitor = true
+                activeDashboardSheet = .remoteMonitor
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MycoLabOpenSettings"))) { _ in
-                showSettings = true
+                activeDashboardSheet = .settings
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MycoLabOpenVoiceConsole"))) { _ in
-                showCleanroomVoice = true
+                activeDashboardSheet = .cleanroomVoice
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MycoLabRefreshSensors"))) { _ in
                 store.pollAllConnectedSensors(force: true)
                 let gen = UINotificationFeedbackGenerator()
                 gen.notificationOccurred(.success)
             }
-            .sheet(isPresented: $showSpaceCalculator) {
-                GrowSpaceSizeAndAIClimateView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showOpticalHygrometerSheet) {
-                MycoOpticalHygrometerView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showManualClimateLogSheet) {
-                ClimateMeasurementStudioSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showZoneCalibrationSheet) {
-                OpticalMeterSetupSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showMaintenanceSheet) {
-                MaintenanceModeSheet()
-                    .environmentObject(store)
-            }
             .sheet(item: $editingProject) { proj in
                 EditProjectSheetView(project: proj)
                     .environmentObject(store)
             }
-            .sheet(isPresented: $showTuyaLabHub) {
-                SmartEnvironmentHubView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showCleanroomVoice) {
-                CleanroomVoiceConsoleView()
-                    .environmentObject(store)
+            .sheet(item: $activeDashboardSheet) { sheet in
+                switch sheet {
+                case .createBatch:
+                    CreateBatchSheetView()
+                        .environmentObject(store)
+                case .settings:
+                    SettingsSheetView()
+                        .environmentObject(store)
+                case .remoteMonitor:
+                    RemoteLabMonitorView()
+                        .environmentObject(store)
+                case .spaceCalculator:
+                    GrowSpaceSizeAndAIClimateView()
+                        .environmentObject(store)
+                case .manualClimateLog:
+                    ClimateMeasurementStudioSheet()
+                        .environmentObject(store)
+                case .maintenance:
+                    MaintenanceModeSheet()
+                        .environmentObject(store)
+                case .tuyaLabHub:
+                    SmartEnvironmentHubView()
+                        .environmentObject(store)
+                case .cleanroomVoice:
+                    CleanroomVoiceConsoleView()
+                        .environmentObject(store)
+                }
             }
         }
     }
@@ -1723,271 +1722,58 @@ struct ModernDashboardTabView: View {
         }
     }
     
-    // MARK: - Modular Lab Expansions Banner
-    private var modularLabExpansionCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "cpu")
-                    .foregroundColor(Color.cyan)
-                    .font(.system(size: 13, weight: .bold))
-                Text(store.t(nl: "BiomeCore Lab Uitbreidingen", en: "BiomeCore Lab Expansions"))
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                Spacer()
-                Text(store.t(nl: "Plug & Play", en: "Plug & Play"))
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundColor(Color.cyan)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.cyan.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            
-            Text(store.t(
-                nl: "Kweek eenvoudig handmatig of koppel stap voor stap hardware sensoren en camera's voor geautomatiseerde cleanroom telemetrie.",
-                en: "Grow simply by hand or link hardware sensors and cameras step-by-step for automated cleanroom telemetry."
-            ))
-            .font(.system(size: 11))
-            .foregroundColor(MycoTheme.textSecondary)
-            
-            HStack(spacing: 8) {
-                if !hasConfiguredCamera {
-                    Button {
-                        let gen = UIImpactFeedbackGenerator(style: .light)
-                        gen.impactOccurred()
-                        showRemoteMonitor = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "camera.fill")
-                                .font(.system(size: 11))
-                            Text(store.t(nl: "+ Kweekcamera", en: "+ Grow Camera"))
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundColor(Color.teal)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.teal.opacity(0.12))
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.teal.opacity(0.3), lineWidth: 1))
-                    }
-                    .buttonStyle(ModernBouncyButtonStyle())
-                }
-                
-                if !hasSmartDevices {
-                    Button {
-                        let gen = UIImpactFeedbackGenerator(style: .light)
-                        gen.impactOccurred()
-                        showTuyaLabHub = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "powerplug.fill")
-                                .font(.system(size: 11))
-                            Text(store.t(nl: "+ Wifi Stekker", en: "+ Smart Plug"))
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundColor(MycoTheme.blue)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(MycoTheme.blue.opacity(0.12))
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(MycoTheme.blue.opacity(0.3), lineWidth: 1))
-                    }
-                    .buttonStyle(ModernBouncyButtonStyle())
-                }
-                
-                Spacer()
-            }
-        }
-        .padding(12)
-        .background(MycoTheme.card)
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(MycoTheme.border, lineWidth: 1))
-    }
-    
-    // MARK: - BiomeCore Labs Cockpit Header
+    // MARK: - Clean Lab Cockpit Header
     private var biomeCoreHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    if !store.db.stealthMode {
-                        HStack(spacing: 5) {
-                            Image(systemName: "atom")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color.cyan)
-                            Text("BIOMECORE LABS")
-                                .font(.system(size: 10, weight: .black, design: .monospaced))
-                                .tracking(1.2)
-                                .foregroundColor(Color.cyan)
-                            Text("•")
-                                .foregroundColor(Color.white.opacity(0.3))
-                            Text(store.t(nl: "CLEANROOM TELEMETRIE", en: "CLEANROOM TELEMETRY"))
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .tracking(0.6)
-                                .foregroundColor(Color.white.opacity(0.7))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.cyan.opacity(0.12))
-                                .overlay(Capsule().stroke(Color.cyan.opacity(0.25), lineWidth: 1))
-                        )
-                    }
-                    
-                    Text(store.db.stealthMode ? "LabOS Cockpit" : store.t(nl: "Mijn Laboratorium", en: "My Laboratory"))
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                    
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(activeBatchesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
-                            .frame(width: 6, height: 6)
-                            .overlay(
-                                Circle()
-                                    .stroke((activeBatchesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary).opacity(0.4), lineWidth: 3)
-                            )
-                        Text(activeBatchesCount > 0
-                             ? store.t(nl: "\(activeBatchesCount) actieve \(activeBatchesCount == 1 ? "batch" : "batches") • Systeem Optimaal",
-                                       en: "\(activeBatchesCount) active \(activeBatchesCount == 1 ? "batch" : "batches") • System Nominal")
-                             : store.t(nl: "BiomeCore Cleanroom gereed voor inoculatie",
-                                       en: "BiomeCore Cleanroom ready for inoculation"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(MycoTheme.textSecondary)
-                    }
-                }
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(store.db.stealthMode ? "LabOS Cockpit" : store.t(nl: "Mijn Laboratorium", en: "My Laboratory"))
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
                 
-                Spacer()
-                
-                HStack(spacing: 8) {
-                    // Cleanroom Voice Assistant shortcut
-                    Button {
-                        let gen = UIImpactFeedbackGenerator(style: .light)
-                        gen.impactOccurred()
-                        showCleanroomVoice = true
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color.cyan.opacity(0.14))
-                                .frame(width: 36, height: 36)
-                                .overlay(Circle().stroke(Color.cyan.opacity(0.35), lineWidth: 1))
-                            Image(systemName: "waveform.and.mic")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(Color.cyan)
-                        }
-                    }
-                    .buttonStyle(ModernBouncyButtonStyle())
-                    .accessibilityLabel("Cleanroom Voice Assistant")
-                    
-                    // Prominent + Nieuwe Batch button in modern capsule style
-                    Button {
-                        let gen = UIImpactFeedbackGenerator(style: .medium)
-                        gen.impactOccurred()
-                        showCreateBatch = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 12, weight: .bold))
-                            Text(store.t(nl: "Batch", en: "Batch"))
-                                .font(.system(size: 13, weight: .bold))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(
-                            LinearGradient(
-                                colors: [MycoTheme.blue, Color(hex: "#3B82F6")],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .cornerRadius(20)
-                        .shadow(color: MycoTheme.blue.opacity(0.4), radius: 6, x: 0, y: 2)
-                    }
-                    .buttonStyle(ModernBouncyButtonStyle())
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(activeBatchesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
+                        .frame(width: 6, height: 6)
+                    Text(activeBatchesCount > 0
+                         ? store.t(nl: "\(activeBatchesCount) actieve \(activeBatchesCount == 1 ? "batch" : "batches")",
+                                   en: "\(activeBatchesCount) active \(activeBatchesCount == 1 ? "batch" : "batches")")
+                         : store.t(nl: "Klaar voor een nieuwe batch",
+                                   en: "Ready for a new grow batch"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(MycoTheme.textSecondary)
                 }
             }
-        }
-        .padding(.top, 4)
-    }
-    
-    // MARK: - BiomeCore KPI Quick-Strip
-    private var biomeCoreKPIStrip: some View {
-        HStack(spacing: 10) {
-            // Active batches KPI
-            biomeKPITile(
-                icon: "flask.fill",
-                iconColor: MycoTheme.blue,
-                title: store.t(nl: "Actief", en: "Active"),
-                value: "\(activeBatchesCount)",
-                subtitle: store.t(nl: activeBatchesCount == 1 ? "Kweek batch" : "Kweek batches", en: activeBatchesCount == 1 ? "Grow batch" : "Grow batches")
-            )
             
-            // Spawn vs Fruiting KPI
-            let spawnBulkCount = store.db.projects.filter { !$0.isArchived && ($0.phase == .spawn || $0.phase == .bulk || $0.phase == .liquidCulture || $0.phase == .agar) }.count
-            let fruitCount = store.db.projects.filter { !$0.isArchived && ($0.phase == .fruiting || $0.phase == .flushing) }.count
-            biomeKPITile(
-                icon: "leaf.fill",
-                iconColor: MycoTheme.green,
-                title: store.t(nl: "Fases", en: "Phases"),
-                value: "\(spawnBulkCount)/\(fruitCount)",
-                subtitle: store.t(nl: "Spawn / Vrucht", en: "Spawn / Fruit")
-            )
+            Spacer()
             
-            // Biome Health / Cleanroom Telemetry KPI
-            let temp = store.db.environmentConfig.currentTempC
-            let rh = store.db.environmentConfig.currentHumidityPct
-            let vpd = MycoVPDCalculator.analyze(tempC: temp, humidityPct: rh)
-            biomeKPITile(
-                icon: "waveform.path.ecg",
-                iconColor: vpd?.color ?? Color.cyan,
-                title: store.t(nl: "Bio-VPD", en: "Bio-VPD"),
-                value: vpd != nil ? String(format: "%.2f", vpd!.vpdKPa) : (activeBatchesCount > 0 ? "Nominaal" : "--"),
-                subtitle: vpd != nil ? "kPa Deficit" : store.t(nl: "Status", en: "Status")
-            )
-        }
-    }
-
-    private func biomeKPITile(icon: String, iconColor: Color, title: String, value: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(iconColor)
-                Text(title.uppercased())
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundColor(MycoTheme.textSecondary)
-                Spacer(minLength: 0)
-            }
-            
-            Text(value)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+            // Prominent + Nieuwe Batch button in modern capsule style
+            Button {
+                let gen = UIImpactFeedbackGenerator(style: .medium)
+                gen.impactOccurred()
+                activeDashboardSheet = .createBatch
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(store.t(nl: "Batch", en: "Batch"))
+                        .font(.system(size: 13, weight: .bold))
+                }
                 .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            
-            Text(subtitle)
-                .font(.system(size: 9, weight: .medium))
-                .foregroundColor(MycoTheme.textSecondary.opacity(0.85))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(hex: "#161B22").opacity(0.75))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            LinearGradient(
-                                colors: [iconColor.opacity(0.32), Color.white.opacity(0.04)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    LinearGradient(
+                        colors: [MycoTheme.blue, Color(hex: "#3B82F6")],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
                 )
-        )
+                .cornerRadius(20)
+                .shadow(color: MycoTheme.blue.opacity(0.4), radius: 6, x: 0, y: 2)
+            }
+            .buttonStyle(ModernBouncyButtonStyle())
+        }
+        .padding(.top, 2)
     }
     
     // MARK: - BiomeCore Empty State
@@ -2020,8 +1806,8 @@ struct ModernDashboardTabView: View {
                         en: "Your lab is pristine and ready. Start your very first grow batch to unlock phase tracking, telemetry charts, and reminders."
                      )
                      : store.t(
-                        nl: "Er zijn geen batches gevonden met dit filter. Verander de fase of selecteer 'Alle' om al je projecten te zien.",
-                        en: "No batches found with this filter. Change the phase or select 'All' to view all projects."
+                        nl: "Er zijn geen batches gevonden met dit filter. Verander de fase of selecteer 'Alle Actief' om al je projecten te zien.",
+                        en: "No batches found with this filter. Change the phase or select 'All Active' to view all projects."
                      ))
                 .font(.system(size: 13))
                 .foregroundColor(MycoTheme.textSecondary)
@@ -2033,7 +1819,7 @@ struct ModernDashboardTabView: View {
                 Button {
                     let gen = UIImpactFeedbackGenerator(style: .medium)
                     gen.impactOccurred()
-                    showCreateBatch = true
+                    activeDashboardSheet = .createBatch
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus.circle.fill")
@@ -2059,7 +1845,7 @@ struct ModernDashboardTabView: View {
                 if !isCompletelyEmpty {
                     Button {
                         withAnimation {
-                            selectedPhaseFilter = "Alle"
+                            selectedPhaseFilter = "Alle Actief"
                         }
                     } label: {
                         Text(store.t(nl: "Toon Alle Batches", en: "Show All Batches"))

@@ -433,6 +433,9 @@ public final class LiveKitStreamManager: NSObject, ObservableObject {
             } else {
                 noViewerIdleSeconds = 0
             }
+        } else if !isStartingStream && !isReconnecting && !isUserInitiatedStop && !isBroadcastingPaused && isPersistentAutoReconnectEnabled && !currentRoomName.isEmpty {
+            // Watchdog: Ensure 24/7 broadcaster recovers LiveKit WebRTC even if prior reconnect loop stalled
+            self.scheduleAutoReconnect()
         }
     }
 
@@ -505,13 +508,14 @@ public final class LiveKitStreamManager: NSObject, ObservableObject {
         }
     }
 
-    public func scheduleAutoReconnect(immediate: Bool = false) {
-        guard !isStartingStream, !isUserInitiatedStop, !isBroadcastingPaused, !isInEcoStandby, !currentRoomName.isEmpty else { return }
+    public func scheduleAutoReconnect(immediate: Bool = false, ignoreStartingGuard: Bool = false) {
+        guard (ignoreStartingGuard || !isStartingStream), !isUserInitiatedStop, !isBroadcastingPaused, !isInEcoStandby, !currentRoomName.isEmpty else { return }
         
         // Prevent concurrent or stacking reconnect loops
         guard reconnectTask == nil else { return }
         
-        if autoReconnectAttempts >= maxAutoReconnectAttempts {
+        let keepRetryingForever = (currentRole == .broadcaster && isPersistentAutoReconnectEnabled)
+        if !keepRetryingForever && autoReconnectAttempts >= maxAutoReconnectAttempts {
             self.statusMessage = "Verbinding onderbroken. Tik op 'Opnieuw Proberen'."
             self.isReconnecting = false
             return
@@ -520,11 +524,13 @@ public final class LiveKitStreamManager: NSObject, ObservableObject {
         autoReconnectAttempts += 1
         self.isReconnecting = true
         
-        let delay: Double = immediate ? 0.5 : min(Double(autoReconnectAttempts) * 1.5, 6.0)
+        let delay: Double = immediate ? 0.5 : min(Double(autoReconnectAttempts) * 1.5, keepRetryingForever ? 15.0 : 6.0)
         
         if autoReconnectAttempts > 4 {
-            self.statusMessage = "Wachten op kweekcamera... (poging \(autoReconnectAttempts)/\(maxAutoReconnectAttempts))"
-            if currentRole == .viewer {
+            if currentRole == .broadcaster {
+                self.statusMessage = "Lokale Camera Actief • LiveKit herverbinden (poging \(autoReconnectAttempts))..."
+            } else {
+                self.statusMessage = "Wachten op kweekcamera... (poging \(autoReconnectAttempts)/\(maxAutoReconnectAttempts))"
                 sendWakeSignalToBroadcaster(roomName: currentRoomName)
             }
         } else {
@@ -651,7 +657,7 @@ public final class LiveKitStreamManager: NSObject, ObservableObject {
     }
 
     public func wakeFromEcoStandby() async {
-        guard currentRole == .broadcaster, isInEcoStandby else { return }
+        guard currentRole == .broadcaster, (isInEcoStandby || room == nil || !isConnected) else { return }
         print("[LiveKitStreamManager] Waking from Eco-Standby — Viewer requested LiveKit HD stream!")
         isInEcoStandby = false
         noViewerIdleSeconds = 0
@@ -2244,13 +2250,17 @@ public final class LiveKitStreamManager: NSObject, ObservableObject {
                 self.isQuotaExceeded = false
                 self.isConnected = false
                 self.isReconnecting = false
+                self.isStartingStream = false
                 if role == .broadcaster {
                     await startLocalStandaloneCameraTrack()
-                    self.statusMessage = "Lokale Camera Actief (P2P Standby)"
+                    self.statusMessage = "Lokale Camera Actief (P2P + LiveKit herverbinden...)"
+                    if !self.isUserInitiatedStop && !self.isBroadcastingPaused && !self.isInEcoStandby && self.isPersistentAutoReconnectEnabled {
+                        self.scheduleAutoReconnect(ignoreStartingGuard: true)
+                    }
                 } else {
                     self.statusMessage = "Verbindingsfout: \(lastError?.localizedDescription ?? "Onbekende fout")"
                     if !self.isUserInitiatedStop && self.autoReconnectAttempts < self.maxAutoReconnectAttempts {
-                        self.scheduleAutoReconnect()
+                        self.scheduleAutoReconnect(ignoreStartingGuard: true)
                     }
                 }
                 return

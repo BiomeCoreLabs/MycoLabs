@@ -25,8 +25,8 @@ nonisolated public struct MycoLiveActivityAttributes: ActivityAttributes {
             tempC: Double = 23.5,
             humidityPct: Double = 90.0,
             vpdKpa: Double = 0.28,
-            statusSummary: String = "Optimaal Kweekklimaat",
-            activeDeviceSummary: String = "Apparaten Standby",
+            statusSummary: String = "Optimal Grow Climate",
+            activeDeviceSummary: String = "Devices Standby",
             timerTitle: String? = nil,
             timerEndDate: Date? = nil
         ) {
@@ -65,8 +65,8 @@ public struct MycoLiveActivityAttributes: Codable, Hashable {
             tempC: Double = 23.5,
             humidityPct: Double = 90.0,
             vpdKpa: Double = 0.28,
-            statusSummary: String = "Optimaal Kweekklimaat",
-            activeDeviceSummary: String = "Apparaten Standby",
+            statusSummary: String = "Optimal Grow Climate",
+            activeDeviceSummary: String = "Devices Standby",
             timerTitle: String? = nil,
             timerEndDate: Date? = nil
         ) {

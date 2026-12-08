@@ -59,11 +59,14 @@ public final class MycoLiveActivityManager: ObservableObject {
         tempC: Double,
         humidityPct: Double,
         vpdKpa: Double,
-        statusSummary: String = "Optimaal Kweekklimaat",
-        activeDeviceSummary: String = "Apparaten Standby",
+        statusSummary: String? = nil,
+        activeDeviceSummary: String? = nil,
         timerTitle: String? = nil,
         timerEndDate: Date? = nil
     ) {
+        let isEng = MycoStore.shared?.isEnglish ?? true
+        let resolvedStatus = statusSummary ?? (isEng ? "Optimal Grow Climate" : "Optimaal Kweekklimaat")
+        let resolvedDevice = activeDeviceSummary ?? (isEng ? "Devices Standby" : "Apparaten Standby")
         #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             return
@@ -73,8 +76,8 @@ public final class MycoLiveActivityManager: ObservableObject {
             tempC: tempC,
             humidityPct: humidityPct,
             vpdKpa: vpdKpa,
-            statusSummary: statusSummary,
-            activeDeviceSummary: activeDeviceSummary,
+            statusSummary: resolvedStatus,
+            activeDeviceSummary: resolvedDevice,
             timerTitle: timerTitle ?? self.activeTimerTitle,
             timerEndDate: timerEndDate ?? self.activeTimerEndDate
         )
@@ -112,18 +115,19 @@ public final class MycoLiveActivityManager: ObservableObject {
     public func startTimerLiveActivity(title: String, endDate: Date) {
         self.activeTimerTitle = title
         self.activeTimerEndDate = endDate
+        let isEng = MycoStore.shared?.isEnglish ?? true
         
         // Sync with existing climate snapshot if available
         let snapshot = MycoWidgetDataManager.shared.loadSnapshot()
         startOrUpdateLiveActivity(
-            batchName: snapshot.topBatchName.isEmpty ? "MycoLabs Lab" : snapshot.topBatchName,
+            batchName: snapshot.topBatchName.isEmpty ? "MycoLab" : snapshot.topBatchName,
             phaseName: snapshot.topBatchPhase,
             dayCount: snapshot.topBatchDaysInPhase,
             tempC: snapshot.temperatureC,
             humidityPct: snapshot.humidityPct,
             vpdKpa: snapshot.vpdKpa,
-            statusSummary: "Timer actief: \(title)",
-            activeDeviceSummary: "Timer Lopende",
+            statusSummary: isEng ? "Timer active: \(title)" : "Timer actief: \(title)",
+            activeDeviceSummary: isEng ? "Timer Running" : "Timer Lopende",
             timerTitle: title,
             timerEndDate: endDate
         )
@@ -132,17 +136,18 @@ public final class MycoLiveActivityManager: ObservableObject {
     public func clearActiveTimer() {
         self.activeTimerTitle = nil
         self.activeTimerEndDate = nil
+        let isEng = MycoStore.shared?.isEnglish ?? true
         
         let snapshot = MycoWidgetDataManager.shared.loadSnapshot()
         startOrUpdateLiveActivity(
-            batchName: snapshot.topBatchName.isEmpty ? "MycoLabs Lab" : snapshot.topBatchName,
+            batchName: snapshot.topBatchName.isEmpty ? "MycoLab" : snapshot.topBatchName,
             phaseName: snapshot.topBatchPhase,
             dayCount: snapshot.topBatchDaysInPhase,
             tempC: snapshot.temperatureC,
             humidityPct: snapshot.humidityPct,
             vpdKpa: snapshot.vpdKpa,
-            statusSummary: "Optimaal Kweekklimaat",
-            activeDeviceSummary: "Apparaten Standby",
+            statusSummary: isEng ? "Optimal Grow Climate" : "Optimaal Kweekklimaat",
+            activeDeviceSummary: isEng ? "Devices Standby" : "Apparaten Standby",
             timerTitle: nil,
             timerEndDate: nil
         )

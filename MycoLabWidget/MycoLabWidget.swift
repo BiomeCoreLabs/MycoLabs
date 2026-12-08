@@ -38,6 +38,7 @@ public struct MycoWidgetSnapshot: Codable {
     public var hasConfiguredCamera: Bool
     public var isCameraConnected: Bool
     public var cameraSnapshotDate: Date?
+    public var isEnglish: Bool
 
     public init(
         roomName: String = "Lab Alpha",
@@ -65,7 +66,8 @@ public struct MycoWidgetSnapshot: Codable {
         isDemoMode: Bool = false,
         hasConfiguredCamera: Bool = false,
         isCameraConnected: Bool = false,
-        cameraSnapshotDate: Date? = nil
+        cameraSnapshotDate: Date? = nil,
+        isEnglish: Bool = true
     ) {
         self.roomName = roomName
         self.temperatureC = temperatureC
@@ -93,6 +95,7 @@ public struct MycoWidgetSnapshot: Codable {
         self.hasConfiguredCamera = hasConfiguredCamera
         self.isCameraConnected = isCameraConnected
         self.cameraSnapshotDate = cameraSnapshotDate
+        self.isEnglish = isEnglish
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +126,7 @@ public struct MycoWidgetSnapshot: Codable {
         self.hasConfiguredCamera = try c.decodeIfPresent(Bool.self, forKey: .hasConfiguredCamera) ?? false
         self.isCameraConnected = try c.decodeIfPresent(Bool.self, forKey: .isCameraConnected) ?? false
         self.cameraSnapshotDate = try c.decodeIfPresent(Date.self, forKey: .cameraSnapshotDate)
+        self.isEnglish = try c.decodeIfPresent(Bool.self, forKey: .isEnglish) ?? true
     }
 
     public static var placeholder: MycoWidgetSnapshot {
@@ -190,7 +194,7 @@ struct InlineLockScreenWidgetView: View {
     let snapshot: MycoWidgetSnapshot
 
     var body: some View {
-        Text("🍄 \(Int(round(snapshot.temperatureC)))°C • \(Int(round(snapshot.humidityPct)))% • VPD \(String(format: "%.2f", snapshot.vpdKpa)) • Day \(snapshot.topBatchDaysInPhase)")
+        Text("🍄 \(Int(round(snapshot.temperatureC)))°C • \(Int(round(snapshot.humidityPct)))% • VPD \(String(format: "%.2f", snapshot.vpdKpa)) • \(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase)")
     }
 }
 
@@ -224,7 +228,7 @@ struct RectangularLockScreenWidgetView: View {
                     .font(.system(size: 12, weight: .bold))
                     .lineLimit(1)
                 Spacer()
-                Text("Day \(snapshot.topBatchDaysInPhase) (\(Int(round(snapshot.topBatchColonization)))%)")
+                Text("\(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase) (\(Int(round(snapshot.topBatchColonization)))%)")
                     .font(.system(size: 10, weight: .heavy))
             }
 
@@ -233,7 +237,7 @@ struct RectangularLockScreenWidgetView: View {
                     .font(.system(size: 12, weight: .heavy))
                 Text("•")
                     .foregroundColor(.secondary)
-                Text("\(Int(round(snapshot.humidityPct)))% RH")
+                Text("\(Int(round(snapshot.humidityPct)))% \(snapshot.isEnglish ? "RH" : "RV")")
                     .font(.system(size: 12, weight: .heavy))
                 Text("•")
                     .foregroundColor(.secondary)
@@ -307,7 +311,7 @@ struct SmallHomeScreenWidgetView: View {
                         Image(systemName: "humidity.fill")
                             .font(.system(size: 9))
                             .foregroundColor(.cyan)
-                        Text("RV")
+                        Text(snapshot.isEnglish ? "RH" : "RV")
                             .font(.system(size: 8, weight: .semibold, design: .monospaced))
                             .foregroundColor(.secondary)
                     }
@@ -336,7 +340,7 @@ struct SmallHomeScreenWidgetView: View {
                 Spacer()
 
                 if snapshot.topBatchDaysInPhase > 0 {
-                    Text("Dag \(snapshot.topBatchDaysInPhase)")
+                    Text("\(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase)")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundColor(.cyan)
                 }
@@ -362,7 +366,7 @@ struct SmallHomeScreenWidgetView: View {
                 } else if snapshot.isLightActive {
                     HStack(spacing: 3) {
                         Circle().fill(Color.yellow).frame(width: 4, height: 4)
-                        Text("💡 Lamp AAN")
+                        Text(snapshot.isEnglish ? "💡 Light ON" : "💡 Lamp AAN")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundColor(.yellow)
                     }
@@ -383,7 +387,7 @@ struct SmallHomeScreenWidgetView: View {
             // Active Batch & Colonization Progress
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(snapshot.topBatchStrain.isEmpty ? "Geen actieve batch" : snapshot.topBatchStrain)
+                    Text(snapshot.topBatchStrain.isEmpty ? (snapshot.isEnglish ? "No active batch" : "Geen actieve batch") : snapshot.topBatchStrain)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -415,11 +419,11 @@ struct SmallHomeScreenWidgetView: View {
                 // Subtitle / alert
                 HStack(spacing: 4) {
                     if snapshot.topBatchNeedsBS {
-                        Text("🫨 B&S Nodig!")
+                        Text(snapshot.isEnglish ? "🫨 B&S Needed!" : "🫨 B&S Nodig!")
                             .font(.system(size: 8, weight: .black))
                             .foregroundColor(.orange)
                     } else if snapshot.topBatchHasPins {
-                        Text("🌱 Pins actief")
+                        Text(snapshot.isEnglish ? "🌱 Pins active" : "🌱 Pins actief")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundColor(.green)
                     } else {
@@ -527,7 +531,7 @@ struct MediumHomeScreenWidgetView: View {
                     } else if snapshot.isLightActive {
                         HStack(spacing: 3) {
                             Circle().fill(Color.yellow).frame(width: 5, height: 5)
-                            Text("💡 Lamp AAN")
+                            Text(snapshot.isEnglish ? "💡 Light ON" : "💡 Lamp AAN")
                                 .font(.system(size: 8, weight: .bold))
                                 .foregroundColor(.yellow)
                         }
@@ -538,7 +542,7 @@ struct MediumHomeScreenWidgetView: View {
                     } else {
                         HStack(spacing: 3) {
                             Circle().fill(Color.secondary).frame(width: 4, height: 4)
-                            Text("💤 Apparaten in rust")
+                            Text(snapshot.isEnglish ? "💤 Devices Standby" : "💤 Apparaten in rust")
                                 .font(.system(size: 8, weight: .medium))
                                 .foregroundColor(.secondary)
                         }
@@ -572,7 +576,7 @@ struct MediumHomeScreenWidgetView: View {
             // Right Column: Active Batches & Status
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("ACTIEVE KWEEK")
+                    Text(snapshot.isEnglish ? "ACTIVE GROW" : "ACTIEVE KWEEK")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(.secondary)
                     Spacer()
@@ -586,7 +590,7 @@ struct MediumHomeScreenWidgetView: View {
                 // Top Batch Card
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(snapshot.topBatchStrain.isEmpty ? "Geen actieve batch" : snapshot.topBatchStrain)
+                        Text(snapshot.topBatchStrain.isEmpty ? (snapshot.isEnglish ? "No active batch" : "Geen actieve batch") : snapshot.topBatchStrain)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(.white)
                             .lineLimit(1)
@@ -626,7 +630,7 @@ struct MediumHomeScreenWidgetView: View {
                             .cornerRadius(4)
 
                         if snapshot.topBatchDaysInPhase > 0 {
-                            Text("Dag \(snapshot.topBatchDaysInPhase)")
+                            Text("\(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase)")
                                 .font(.system(size: 9, weight: .bold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -798,7 +802,7 @@ struct ChamberOpticalView: View {
                         Image(systemName: "sparkles")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundColor(.yellow)
-                        Text("DEMO MODUS")
+                        Text(snapshot.isEnglish ? "DEMO MODE" : "DEMO MODUS")
                             .font(.system(size: 8, weight: .black, design: .monospaced))
                             .foregroundColor(.yellow)
                     }
@@ -809,7 +813,7 @@ struct ChamberOpticalView: View {
 
                     Spacer()
 
-                    Text("VIRTUEEL LAB • SIMULATIE")
+                    Text(snapshot.isEnglish ? "VIRTUAL LAB • SIMULATION" : "VIRTUEEL LAB • SIMULATIE")
                         .font(.system(size: 8, weight: .bold, design: .monospaced))
                         .foregroundColor(Color.cyan)
                         .padding(.horizontal, 6)
@@ -880,7 +884,7 @@ struct ChamberOpticalView: View {
                         Circle()
                             .fill(Color.gray.opacity(0.8))
                             .frame(width: 6, height: 6)
-                        Text("GEEN CAMERA")
+                        Text(snapshot.isEnglish ? "NO CAMERA" : "GEEN CAMERA")
                             .font(.system(size: 8, weight: .bold, design: .monospaced))
                             .foregroundColor(.white.opacity(0.7))
                     }
@@ -891,7 +895,7 @@ struct ChamberOpticalView: View {
 
                     Spacer()
 
-                    Text("KWEEKBEWAKING STANDBY")
+                    Text(snapshot.isEnglish ? "GROW MONITOR STANDBY" : "KWEEKBEWAKING STANDBY")
                         .font(.system(size: 8, weight: .bold, design: .monospaced))
                         .foregroundColor(.gray)
                 }
@@ -911,10 +915,10 @@ struct ChamberOpticalView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Geen camera verbonden")
+                        Text(snapshot.isEnglish ? "No camera connected" : "Geen camera verbonden")
                             .font(.system(size: 12, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
-                        Text("Koppel een camera om live mee te kijken")
+                        Text(snapshot.isEnglish ? "Pair a camera to watch live" : "Koppel een camera om live mee te kijken")
                             .font(.system(size: 9))
                             .foregroundColor(.white.opacity(0.6))
                             .lineLimit(1)
@@ -925,7 +929,7 @@ struct ChamberOpticalView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "qrcode.viewfinder")
                             .font(.system(size: 9, weight: .bold))
-                        Text("Koppel")
+                        Text(snapshot.isEnglish ? "Pair" : "Koppel")
                             .font(.system(size: 9, weight: .bold))
                     }
                     .foregroundColor(.cyan)
@@ -963,7 +967,7 @@ struct ChamberOpticalView: View {
                         Circle()
                             .fill(Color.red)
                             .frame(width: 6, height: 6)
-                        Text("LIVE VERBONDEN")
+                        Text(snapshot.isEnglish ? "LIVE CONNECTED" : "LIVE VERBONDEN")
                             .font(.system(size: 8, weight: .black, design: .monospaced))
                             .foregroundColor(.white)
                     }
@@ -999,10 +1003,10 @@ struct ChamberOpticalView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Live meekijken beschikbaar")
+                        Text(snapshot.isEnglish ? "Live view available" : "Live meekijken beschikbaar")
                             .font(.system(size: 12, weight: .heavy, design: .rounded))
                             .foregroundColor(.white)
-                        Text("Ultra-lage latentie kweekbeeld")
+                        Text(snapshot.isEnglish ? "Ultra-low latency grow feed" : "Ultra-lage latentie kweekbeeld")
                             .font(.system(size: 9))
                             .foregroundColor(.white.opacity(0.6))
                     }
@@ -1012,7 +1016,7 @@ struct ChamberOpticalView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 9, weight: .bold))
-                        Text("Kijk Live")
+                        Text(snapshot.isEnglish ? "Watch Live" : "Kijk Live")
                             .font(.system(size: 9, weight: .bold))
                     }
                     .foregroundColor(.white)
@@ -1060,7 +1064,7 @@ struct ChamberOpticalView: View {
                             Circle()
                                 .fill(Color.orange)
                                 .frame(width: 6, height: 6)
-                            Text("OFFLINE • LAATSTE FOTO")
+                            Text(snapshot.isEnglish ? "OFFLINE • LAST PHOTO" : "OFFLINE • LAATSTE FOTO")
                                 .font(.system(size: 8, weight: .black, design: .monospaced))
                                 .foregroundColor(.white)
                         }
@@ -1071,7 +1075,7 @@ struct ChamberOpticalView: View {
 
                         Spacer()
 
-                        Text("LAATSTE LIVESTREAM OPNAME")
+                        Text(snapshot.isEnglish ? "LAST LIVESTREAM FRAME" : "LAATSTE LIVESTREAM OPNAME")
                             .font(.system(size: 8, weight: .bold, design: .monospaced))
                             .foregroundColor(.orange)
                             .padding(.horizontal, 6)
@@ -1089,7 +1093,7 @@ struct ChamberOpticalView: View {
                             Image(systemName: "camera.fill")
                                 .font(.system(size: 8))
                                 .foregroundColor(.cyan)
-                            Text("Tik voor live monitor")
+                            Text(snapshot.isEnglish ? "Tap for live monitor" : "Tik voor live monitor")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundColor(.white)
                         }
@@ -1155,7 +1159,7 @@ struct ChamberOpticalView: View {
                                 Text("Camera offline")
                                     .font(.system(size: 12, weight: .bold, design: .rounded))
                                     .foregroundColor(.white)
-                                Text("Wachten op eerste livestream snapshot")
+                                Text(snapshot.isEnglish ? "Waiting for first livestream snapshot" : "Wachten op eerste livestream snapshot")
                                     .font(.system(size: 9))
                                     .foregroundColor(.white.opacity(0.6))
                                     .lineLimit(1)
@@ -1259,6 +1263,7 @@ struct ActuatorButtonTile: View {
     let isActive: Bool
     let activeColor: Color
     var subtitle: String? = nil
+    var isEnglish: Bool = true
 
     var body: some View {
         ZStack {
@@ -1290,7 +1295,7 @@ struct ActuatorButtonTile: View {
                     .lineLimit(1)
 
                 // Mini status pill
-                Text(subtitle ?? (isActive ? "AAN" : "UIT"))
+                Text(subtitle ?? (isActive ? (isEnglish ? "ON" : "AAN") : (isEnglish ? "OFF" : "UIT")))
                     .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
                     .foregroundColor(isActive ? activeColor : Color.white.opacity(0.35))
                     .padding(.horizontal, 5)
@@ -1312,7 +1317,7 @@ struct RoomControlQuickDock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("RUIMTE BEDIENING")
+                Text(snapshot.isEnglish ? "CHAMBER CONTROLS" : "RUIMTE BEDIENING")
                     .font(.system(size: 8, weight: .heavy, design: .monospaced))
                     .foregroundColor(Color.gray)
                 Spacer()
@@ -1330,7 +1335,8 @@ struct RoomControlQuickDock: View {
                             title: "Mist",
                             icon: "drop.fill",
                             isActive: snapshot.isHumidifierActive,
-                            activeColor: .cyan
+                            activeColor: .cyan,
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                     .buttonStyle(.plain)
@@ -1340,7 +1346,8 @@ struct RoomControlQuickDock: View {
                             title: "Mist",
                             icon: "drop.fill",
                             isActive: snapshot.isHumidifierActive,
-                            activeColor: .cyan
+                            activeColor: .cyan,
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                 }
@@ -1349,20 +1356,22 @@ struct RoomControlQuickDock: View {
                 if #available(iOS 17.0, macOS 14.0, *) {
                     Button(intent: ToggleExhaustFanIntent()) {
                         ActuatorButtonTile(
-                            title: "Afzuig",
+                            title: snapshot.isEnglish ? "Exhaust" : "Afzuig",
                             icon: "wind",
                             isActive: snapshot.isExhaustFanActive,
-                            activeColor: Color(red: 0.2, green: 0.6, blue: 1.0)
+                            activeColor: Color(red: 0.2, green: 0.6, blue: 1.0),
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                     .buttonStyle(.plain)
                 } else {
                     Link(destination: URL(string: "mycolab://control?device=fan&action=toggle")!) {
                         ActuatorButtonTile(
-                            title: "Afzuig",
+                            title: snapshot.isEnglish ? "Exhaust" : "Afzuig",
                             icon: "wind",
                             isActive: snapshot.isExhaustFanActive,
-                            activeColor: Color(red: 0.2, green: 0.6, blue: 1.0)
+                            activeColor: Color(red: 0.2, green: 0.6, blue: 1.0),
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                 }
@@ -1371,20 +1380,22 @@ struct RoomControlQuickDock: View {
                 if #available(iOS 17.0, macOS 14.0, *) {
                     Button(intent: ToggleGrowLightIntent()) {
                         ActuatorButtonTile(
-                            title: "Lamp",
+                            title: snapshot.isEnglish ? "Light" : "Lamp",
                             icon: "lightbulb.fill",
                             isActive: snapshot.isLightActive,
-                            activeColor: Color.yellow
+                            activeColor: Color.yellow,
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                     .buttonStyle(.plain)
                 } else {
                     Link(destination: URL(string: "mycolab://control?device=light&action=toggle")!) {
                         ActuatorButtonTile(
-                            title: "Lamp",
+                            title: snapshot.isEnglish ? "Light" : "Lamp",
                             icon: "lightbulb.fill",
                             isActive: snapshot.isLightActive,
-                            activeColor: Color.yellow
+                            activeColor: Color.yellow,
+                            isEnglish: snapshot.isEnglish
                         )
                     }
                 }
@@ -1469,16 +1480,16 @@ struct LargeHomeScreenWidgetView: View {
                     value: String(format: "%.1f", snapshot.temperatureC),
                     unit: "°C",
                     tint: .orange,
-                    subtext: "Doel 23°"
+                    subtext: snapshot.isEnglish ? "Target 23°" : "Doel 23°"
                 )
 
                 ClimateMetricTile(
                     icon: "drop.fill",
-                    label: "VOCHT",
+                    label: snapshot.isEnglish ? "HUM" : "VOCHT",
                     value: "\(Int(round(snapshot.humidityPct)))",
                     unit: "%",
                     tint: .cyan,
-                    subtext: "Optimaal"
+                    subtext: snapshot.isEnglish ? "Optimal" : "Optimaal"
                 )
 
                 ClimateMetricTile(
@@ -1487,7 +1498,7 @@ struct LargeHomeScreenWidgetView: View {
                     value: String(format: "%.2f", snapshot.vpdKpa),
                     unit: "kPa",
                     tint: .green,
-                    subtext: "Goud Zone"
+                    subtext: snapshot.isEnglish ? "Gold Zone" : "Goud Zone"
                 )
 
                 ClimateMetricTile(
@@ -1496,7 +1507,7 @@ struct LargeHomeScreenWidgetView: View {
                     value: "\(snapshot.co2Ppm)",
                     unit: "ppm",
                     tint: Color(red: 0.6, green: 0.7, blue: 0.9),
-                    subtext: "Fris / FAE"
+                    subtext: snapshot.isEnglish ? "Fresh / FAE" : "Fris / FAE"
                 )
             }
 
@@ -1507,7 +1518,7 @@ struct LargeHomeScreenWidgetView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
-                        Text(snapshot.topBatchName.isEmpty ? "Geen actieve batch" : snapshot.topBatchName)
+                        Text(snapshot.topBatchName.isEmpty ? (snapshot.isEnglish ? "No active batch" : "Geen actieve batch") : snapshot.topBatchName)
                             .font(.system(size: 10, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                             .lineLimit(1)
@@ -1520,7 +1531,7 @@ struct LargeHomeScreenWidgetView: View {
                                 .lineLimit(1)
                         }
                         Spacer()
-                        Text("\(Int(round(snapshot.topBatchColonization)))% Kolonisatie")
+                        Text("\(Int(round(snapshot.topBatchColonization)))% \(snapshot.isEnglish ? "Colonized" : "Kolonisatie")")
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .foregroundColor(.green)
                     }
@@ -1547,7 +1558,7 @@ struct LargeHomeScreenWidgetView: View {
                             .font(.system(size: 8, weight: .semibold))
                             .foregroundColor(.secondary)
                         if snapshot.topBatchDaysInPhase > 0 {
-                            Text("Dag \(snapshot.topBatchDaysInPhase)")
+                            Text("\(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase)")
                                 .font(.system(size: 8, weight: .bold, design: .monospaced))
                                 .foregroundColor(.white.opacity(0.8))
                         }
@@ -1628,11 +1639,11 @@ struct ExtraLargeHomeScreenWidgetView: View {
             // Right: Actuator Control Station & Batch Deep Telemetry
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("KAMER BEDIENING")
+                    Text(snapshot.isEnglish ? "CHAMBER CONTROLS" : "KAMER BEDIENING")
                         .font(.system(size: 10, weight: .heavy, design: .monospaced))
                         .foregroundColor(.gray)
                     Spacer()
-                    Text("HUB ACTIEF")
+                    Text(snapshot.isEnglish ? "HUB ACTIVE" : "HUB ACTIEF")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(.green)
                 }
@@ -1646,7 +1657,8 @@ struct ExtraLargeHomeScreenWidgetView: View {
                                     title: "Mist",
                                     icon: "drop.fill",
                                     isActive: snapshot.isHumidifierActive,
-                                    activeColor: .cyan
+                                    activeColor: .cyan,
+                                    isEnglish: snapshot.isEnglish
                                 )
                             }
                             .buttonStyle(.plain)
@@ -1655,26 +1667,29 @@ struct ExtraLargeHomeScreenWidgetView: View {
                                 title: "Mist",
                                 icon: "drop.fill",
                                 isActive: snapshot.isHumidifierActive,
-                                activeColor: .cyan
+                                activeColor: .cyan,
+                                isEnglish: snapshot.isEnglish
                             )
                         }
 
                         if #available(iOS 17.0, macOS 14.0, *) {
                             Button(intent: ToggleExhaustFanIntent()) {
                                 ActuatorButtonTile(
-                                    title: "Ventilatie",
+                                    title: snapshot.isEnglish ? "Ventilation" : "Ventilatie",
                                     icon: "wind",
                                     isActive: snapshot.isExhaustFanActive,
-                                    activeColor: Color(red: 0.2, green: 0.6, blue: 1.0)
+                                    activeColor: Color(red: 0.2, green: 0.6, blue: 1.0),
+                                    isEnglish: snapshot.isEnglish
                                 )
                             }
                             .buttonStyle(.plain)
                         } else {
                             ActuatorButtonTile(
-                                title: "Ventilatie",
+                                title: snapshot.isEnglish ? "Ventilation" : "Ventilatie",
                                 icon: "wind",
                                 isActive: snapshot.isExhaustFanActive,
-                                activeColor: Color(red: 0.2, green: 0.6, blue: 1.0)
+                                activeColor: Color(red: 0.2, green: 0.6, blue: 1.0),
+                                isEnglish: snapshot.isEnglish
                             )
                         }
                     }
@@ -1683,40 +1698,44 @@ struct ExtraLargeHomeScreenWidgetView: View {
                         if #available(iOS 17.0, macOS 14.0, *) {
                             Button(intent: ToggleGrowLightIntent()) {
                                 ActuatorButtonTile(
-                                    title: "Kweeklamp",
+                                    title: snapshot.isEnglish ? "Grow Light" : "Kweeklamp",
                                     icon: "lightbulb.fill",
                                     isActive: snapshot.isLightActive,
-                                    activeColor: Color.yellow
+                                    activeColor: Color.yellow,
+                                    isEnglish: snapshot.isEnglish
                                 )
                             }
                             .buttonStyle(.plain)
                         } else {
                             ActuatorButtonTile(
-                                title: "Kweeklamp",
+                                title: snapshot.isEnglish ? "Grow Light" : "Kweeklamp",
                                 icon: "lightbulb.fill",
                                 isActive: snapshot.isLightActive,
-                                activeColor: Color.yellow
+                                activeColor: Color.yellow,
+                                isEnglish: snapshot.isEnglish
                             )
                         }
 
                         if #available(iOS 17.0, macOS 14.0, *) {
                             Button(intent: TriggerFaePulseIntent()) {
                                 ActuatorButtonTile(
-                                    title: "Verse Lucht",
+                                    title: snapshot.isEnglish ? "Fresh Air" : "Verse Lucht",
                                     icon: "fanblades.fill",
                                     isActive: false,
                                     activeColor: Color.green,
-                                    subtitle: "60s"
+                                    subtitle: "60s",
+                                    isEnglish: snapshot.isEnglish
                                 )
                             }
                             .buttonStyle(.plain)
                         } else {
                             ActuatorButtonTile(
-                                title: "Verse Lucht",
+                                title: snapshot.isEnglish ? "Fresh Air" : "Verse Lucht",
                                 icon: "fanblades.fill",
                                 isActive: false,
                                 activeColor: Color.green,
-                                subtitle: "60s"
+                                subtitle: "60s",
+                                isEnglish: snapshot.isEnglish
                             )
                         }
                     }
@@ -1725,7 +1744,7 @@ struct ExtraLargeHomeScreenWidgetView: View {
                 // 4-tile Telemetry Ribbon
                 HStack(spacing: 5) {
                     ClimateMetricTile(icon: "thermometer.medium", label: "TEMP", value: String(format: "%.1f", snapshot.temperatureC), unit: "°", tint: .orange)
-                    ClimateMetricTile(icon: "drop.fill", label: "VOCHT", value: "\(Int(round(snapshot.humidityPct)))", unit: "%", tint: .cyan)
+                    ClimateMetricTile(icon: "drop.fill", label: snapshot.isEnglish ? "HUM" : "VOCHT", value: "\(Int(round(snapshot.humidityPct)))", unit: "%", tint: .cyan)
                     ClimateMetricTile(icon: "gauge.with.dots.needle.bottom.50percent", label: "VPD", value: String(format: "%.2f", snapshot.vpdKpa), unit: "", tint: .green)
                     ClimateMetricTile(icon: "wind", label: "CO2", value: "\(snapshot.co2Ppm)", unit: "", tint: .gray)
                 }
@@ -1747,12 +1766,12 @@ struct ExtraLargeHomeScreenWidgetView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.gray)
                         if snapshot.topBatchDaysInPhase > 0 {
-                            Text("• Dag \(snapshot.topBatchDaysInPhase)")
+                            Text("• \(snapshot.isEnglish ? "Day" : "Dag") \(snapshot.topBatchDaysInPhase)")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.white)
                         }
                         Spacer()
-                        Text("\(Int(round(snapshot.topBatchColonization)))% Kolonisatie")
+                        Text("\(Int(round(snapshot.topBatchColonization)))% \(snapshot.isEnglish ? "Colonized" : "Kolonisatie")")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundColor(.green)
                     }

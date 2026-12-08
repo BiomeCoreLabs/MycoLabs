@@ -33,32 +33,32 @@ public final class MycoKVS: @unchecked Sendable {
 
     public static func string(forKey key: String) -> String? {
         guard isAvailable else { return nil }
-        return MycoKVS.string(forKey: key)
+        return NSUbiquitousKeyValueStore.default.string(forKey: key)
     }
 
     public static func data(forKey key: String) -> Data? {
         guard isAvailable else { return nil }
-        return MycoKVS.data(forKey: key)
+        return NSUbiquitousKeyValueStore.default.data(forKey: key)
     }
 
     public static func double(forKey key: String) -> Double {
         guard isAvailable else { return 0 }
-        return MycoKVS.double(forKey: key)
+        return NSUbiquitousKeyValueStore.default.double(forKey: key)
     }
 
     public static func set(_ value: Any?, forKey key: String) {
         guard isAvailable else { return }
-        MycoKVS.set(value, forKey: key)
+        NSUbiquitousKeyValueStore.default.set(value, forKey: key)
     }
 
     public static func removeObject(forKey key: String) {
         guard isAvailable else { return }
-        MycoKVS.removeObject(forKey: key)
+        NSUbiquitousKeyValueStore.default.removeObject(forKey: key)
     }
 
     public static func synchronize() {
         guard isAvailable else { return }
-        MycoKVS.synchronize()
+        NSUbiquitousKeyValueStore.default.synchronize()
     }
 }
 
@@ -271,7 +271,7 @@ final class MycoSyncManager: ObservableObject {
                 MycoKVS.set(tData, forKey: "MycoLabTuyaCredentials")
             }
         }
-        MycoKVS.synchronize()
+        NSUbiquitousKeyValueStore.default.synchronize()
         
         let transportName = sentViaMultipeer && sentViaLiveKit ? "Wi-Fi & LiveKit" : (sentViaMultipeer ? "Wi-Fi P2P" : (sentViaLiveKit ? "4G/5G LiveKit" : "iCloud KVS"))
         self.lastSyncTransport = transportName
@@ -328,7 +328,7 @@ final class MycoSyncManager: ObservableObject {
             if let deletedTuyaData = try? JSONEncoder().encode(cleanDB.deletedTuyaDeviceIDs) {
                 MycoKVS.set(deletedTuyaData, forKey: "MycoLabDeletedTuyaIDsPayload")
             }
-            MycoKVS.synchronize()
+        NSUbiquitousKeyValueStore.default.synchronize()
         }
         
         let transportName = sentViaMultipeer && sentViaLiveKit ? "Wi-Fi & LiveKit" : (sentViaMultipeer ? "Wi-Fi P2P" : (sentViaLiveKit ? "4G/5G LiveKit" : "iCloud KVS"))
@@ -782,7 +782,7 @@ final class MycoSyncManager: ObservableObject {
     
     func clearDeletedTuyaID(_ tuyaId: String = "") {
         MycoKVS.removeObject(forKey: "MycoLabDeletedTuyaIDsPayload")
-        MycoKVS.synchronize()
+        NSUbiquitousKeyValueStore.default.synchronize()
     }
     
     // MARK: - LiveKit Events
@@ -791,6 +791,53 @@ final class MycoSyncManager: ObservableObject {
         sendSyncPayload(reason: "livekit_connected")
     }
     
+    // MARK: - Semantic Smart Device Matcher
+    public func normalizeDeviceSemanticName(_ raw: String) -> String {
+        let lower = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if lower.contains("bevochtiger") || lower.contains("humidif") {
+            return "role_humidifier"
+        }
+        if lower.contains("ventil") || lower.contains("afzuig") || lower.contains("exhaust") || lower.contains("fae") {
+            return "role_exhaust"
+        }
+        if lower.contains("lamp") || lower.contains("licht") || lower.contains("light") {
+            return "role_light"
+        }
+        if lower.contains("verwarm") || lower.contains("heater") {
+            return "role_heater"
+        }
+        return lower
+    }
+
+    public func findMatchingSmartDeviceIndex(for item: SmartDeviceItem, in list: [SmartDeviceItem]) -> Int? {
+        // 1. Exact UUID match
+        if let idx = list.firstIndex(where: { $0.id == item.id }) {
+            return idx
+        }
+        // 2. Real Tuya Device ID match (ignoring mock IDs like "tuya_light_01")
+        if !item.tuyaDeviceID.isEmpty && !item.tuyaDeviceID.hasPrefix("tuya_") {
+            if let idx = list.firstIndex(where: { $0.tuyaDeviceID == item.tuyaDeviceID }) {
+                return idx
+            }
+        }
+        // 3. Semantic / Normalized Name match (e.g. "Humidifyer" == "Luchtbevochtiger")
+        let itemNormalized = normalizeDeviceSemanticName(item.name)
+        if !itemNormalized.isEmpty {
+            if let idx = list.firstIndex(where: { normalizeDeviceSemanticName($0.name) == itemNormalized }) {
+                return idx
+            }
+        }
+        // 4. Unique standard hardware role (when only 1 of that role exists in the lab)
+        let standardRoles = ["Humidifier", "ExhaustFan", "Light", "Heater", "Sensor"]
+        if standardRoles.contains(item.deviceType) {
+            let matchingIndices = list.indices.filter { list[$0].deviceType == item.deviceType }
+            if matchingIndices.count == 1 {
+                return matchingIndices.first
+            }
+        }
+        return nil
+    }
+
     // MARK: - Smart Merge Engine (Union Merge with Tombstones)
     @discardableResult
     func mergeIncomingDatabase(_ incoming: AppDatabase, appleUser: AppleUserProfile?) -> Int {
@@ -1006,9 +1053,7 @@ final class MycoSyncManager: ObservableObject {
         }
 
         for item in incoming.smartDevices where !deletedIDs.contains(item.id) && (item.tuyaDeviceID.isEmpty || !deletedTuyaIDs.contains(item.tuyaDeviceID)) {
-            if let idx = draft.smartDevices.firstIndex(where: {
-                $0.id == item.id || (!item.tuyaDeviceID.isEmpty && $0.tuyaDeviceID == item.tuyaDeviceID)
-            }) {
+            if let idx = findMatchingSmartDeviceIndex(for: item, in: draft.smartDevices) {
                 var cur = draft.smartDevices[idx]
                 if cur.id != item.id {
                     cur.id = item.id
@@ -1237,9 +1282,7 @@ final class MycoSyncManager: ObservableObject {
         }
         
         for item in incomingDevices where !deletedSet.contains(item.id) && (item.tuyaDeviceID.isEmpty || !deletedTuyaSet.contains(item.tuyaDeviceID)) {
-            if let idx = draft.smartDevices.firstIndex(where: {
-                $0.id == item.id || (!item.tuyaDeviceID.isEmpty && $0.tuyaDeviceID == item.tuyaDeviceID)
-            }) {
+            if let idx = findMatchingSmartDeviceIndex(for: item, in: draft.smartDevices) {
                 var cur = draft.smartDevices[idx]
                 if cur.id != item.id {
                     cur.id = item.id

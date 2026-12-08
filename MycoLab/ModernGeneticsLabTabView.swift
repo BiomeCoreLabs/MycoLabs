@@ -493,7 +493,6 @@ struct ModernGeneticsLabTabView: View {
     @State private var editingCultureItem: CultureItem? = nil
     @State private var editingStrainItem: StrainModel? = nil
     @State private var showSettings = false
-    @State private var showCleanroomVoice = false
     
     private let filterOptions = [
         "Alle Culturen",
@@ -730,32 +729,18 @@ struct ModernGeneticsLabTabView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 12) {
-                        Button {
-                            showCleanroomVoice = true
-                        } label: {
-                            Image(systemName: "waveform.and.mic")
-                                .font(.system(size: 16))
-                                .foregroundColor(Color.cyan)
-                        }
-                        .accessibilityLabel("Cleanroom Voice Assistant")
-                        
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(.white)
-                        }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white)
                     }
+                    .accessibilityLabel(store.t(nl: "Instellingen", en: "Settings"))
                 }
             }
             .sheet(isPresented: $showSettings) {
                 SettingsSheetView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showCleanroomVoice) {
-                CleanroomVoiceConsoleView()
                     .environmentObject(store)
             }
             .sheet(isPresented: $showAddCulture) {

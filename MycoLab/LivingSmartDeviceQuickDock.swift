@@ -46,6 +46,9 @@ public struct LivingSmartDeviceQuickDock: View {
                 
                 Spacer()
                 
+                MycoNFCQuickDockPill()
+                    .padding(.trailing, 2)
+                
                 Button {
                     onOpenSmartHub()
                 } label: {
@@ -115,6 +118,12 @@ public struct LivingSmartDeviceQuickDock: View {
                         realDeviceCard(device: device)
                     }
                 }
+            }
+        }
+        .onAppear {
+            Task {
+                await store.syncSmartDevicesWithTuyaDirect(pushSchedules: false)
+                await store.fetchPiHubDeviceStates()
             }
         }
     }

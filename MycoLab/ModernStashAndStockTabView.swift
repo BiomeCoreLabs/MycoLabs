@@ -637,7 +637,6 @@ struct ModernStashAndStockTabView: View {
     @State private var isStashUnlocked = false
     @State private var activeExportURL: IdentifiableURL? = nil
     @State private var showSettings = false
-    @State private var showCleanroomVoice = false
     
     private var isWideGrid: Bool {
         #if targetEnvironment(macCatalyst)
@@ -780,29 +779,15 @@ struct ModernStashAndStockTabView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 12) {
-                        Button {
-                            showCleanroomVoice = true
-                        } label: {
-                            Image(systemName: "waveform.and.mic")
-                                .font(.system(size: 16))
-                                .foregroundColor(Color.cyan)
-                        }
-                        .accessibilityLabel("Cleanroom Voice Assistant")
-                        
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(.white)
-                        }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white)
                     }
+                    .accessibilityLabel(store.t(nl: "Instellingen", en: "Settings"))
                 }
-            }
-            .sheet(isPresented: $showCleanroomVoice) {
-                CleanroomVoiceConsoleView()
-                    .environmentObject(store)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsSheetView()

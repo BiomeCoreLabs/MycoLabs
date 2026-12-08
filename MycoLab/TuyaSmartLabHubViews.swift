@@ -1139,19 +1139,21 @@ public actor TuyaCloudManager {
                     return v1Res
                 }
                 
+                let isEng = await MainActor.run { MycoStore.shared?.isEnglish ?? true }
                 let humanMsg: String
                 if code == 28841002 || code == 1114 {
-                    humanMsg = "Geen permissie voor Timing API (Code \(code)). Activeer 'Device Timer Service' in iot.tuya.com ➔ Service API."
+                    humanMsg = isEng ? "No permission for Timing API (Code \(code)). Enable 'Device Timer Service' in iot.tuya.com ➔ Service API." : "Geen permissie voor Timing API (Code \(code)). Activeer 'Device Timer Service' in iot.tuya.com ➔ Service API."
                 } else if code == 1106 {
-                    humanMsg = "Apparaat ID niet gevonden in project (Code 1106)."
+                    humanMsg = isEng ? "Device ID not found in project (Code 1106)." : "Apparaat ID niet gevonden in project (Code 1106)."
                 } else if code == 2008 {
-                    humanMsg = "Apparaat is offline (Code 2008)."
+                    humanMsg = isEng ? "Device is offline (Code 2008)." : "Apparaat is offline (Code 2008)."
                 } else {
-                    humanMsg = msg.isEmpty ? "Fout \(code)" : msg
+                    humanMsg = msg.isEmpty ? (isEng ? "Error \(code)" : "Fout \(code)") : msg
                 }
                 return TuyaTimerOperationResult(success: false, code: code, message: humanMsg, rawResponse: rawStr)
             }
-            return TuyaTimerOperationResult(success: false, code: -5, message: "Ongeldig antwoord van Tuya", rawResponse: rawStr)
+            let isEng = await MainActor.run { MycoStore.shared?.isEnglish ?? true }
+            return TuyaTimerOperationResult(success: false, code: -5, message: isEng ? "Invalid response from Tuya" : "Ongeldig antwoord van Tuya", rawResponse: rawStr)
         } catch {
             return TuyaTimerOperationResult(success: false, code: -6, message: error.localizedDescription, rawResponse: "")
         }
@@ -1168,7 +1170,8 @@ public actor TuyaCloudManager {
         let base = baseUrl(for: region)
         let pathAndQuery = "/v1.0/devices/\(deviceId)/timers"
         guard let url = URL(string: "\(base)\(pathAndQuery)") else {
-            return TuyaTimerOperationResult(success: false, code: -1, message: "Ongeldige URL", rawResponse: "")
+            let isEng = await MainActor.run { MycoStore.shared?.isEnglish ?? true }
+            return TuyaTimerOperationResult(success: false, code: -1, message: isEng ? "Invalid URL" : "Ongeldige URL", rawResponse: "")
         }
         
         let body: [String: Any] = [
@@ -1218,7 +1221,8 @@ public actor TuyaCloudManager {
                 let msg = json["msg"] as? String ?? ""
                 return TuyaTimerOperationResult(success: success, code: code, message: msg, rawResponse: rawStr)
             }
-            return TuyaTimerOperationResult(success: false, code: -3, message: "Onbekend v1 antwoord", rawResponse: rawStr)
+            let isEng = await MainActor.run { MycoStore.shared?.isEnglish ?? true }
+            return TuyaTimerOperationResult(success: false, code: -3, message: isEng ? "Unknown v1 response" : "Onbekend v1 antwoord", rawResponse: rawStr)
         } catch {
             return TuyaTimerOperationResult(success: false, code: -4, message: error.localizedDescription, rawResponse: "")
         }
@@ -1232,16 +1236,17 @@ public actor TuyaCloudManager {
         secret: String,
         region: String
     ) async -> (success: Bool, message: String, timerCount: Int, errorDetails: [String]) {
+        let isEng = await MainActor.run { MycoStore.shared?.isEnglish ?? true }
         let cleanDevId = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanDevId.isEmpty else {
-            return (false, "Geen Tuya ID", 0, ["Leeg Device ID"])
+            return (false, isEng ? "No Tuya ID" : "Geen Tuya ID", 0, [isEng ? "Empty Device ID" : "Leeg Device ID"])
         }
         
         // 1. Clear existing schedules to ensure fresh schedule state
         _ = await clearDeviceSchedules(deviceId: cleanDevId, clientId: clientId, secret: secret, region: region)
         
         guard !tasks.isEmpty else {
-            return (true, "Schema's gewist", 0, [])
+            return (true, isEng ? "Schedules cleared" : "Schema's gewist", 0, [])
         }
         
         // 2. Program each task onto Tuya Cloud
@@ -1262,7 +1267,7 @@ public actor TuyaCloudManager {
             }
         }
         
-        let msg = successCount > 0 ? "\(successCount) timers opgeslagen op Tuya Cloud" : (errors.first ?? "0 timers ingesteld")
+        let msg = successCount > 0 ? (isEng ? "\(successCount) timers saved to Tuya Cloud" : "\(successCount) timers opgeslagen op Tuya Cloud") : (errors.first ?? (isEng ? "0 timers set" : "0 timers ingesteld"))
         return (successCount > 0, msg, successCount, errors)
     }
     
@@ -1279,9 +1284,39 @@ public actor TuyaCloudManager {
         for rDev in remoteDevices {
             if let idx = devices.firstIndex(where: { $0.tuyaDeviceID == rDev.id }) {
                 devices[idx].isOnlineOnTuya = rDev.isOnline
+                let secondsSinceMod = Date().timeIntervalSince(devices[idx].lastModifiedAt)
                 let isOverride = await devices[idx].isManualOverrideActive
-                if !isOverride {
-                    devices[idx].isOn = rDev.isOn
+                let overrideState = devices[idx].manualOverrideState
+                
+                if isOverride && overrideState == false {
+                    // Gebruiker heeft dit apparaat in de app handmatig UITgeschakeld.
+                    // Als Tuya Cloud nog AAN meldt (cloud vertraging/latency), NOOIT naar AAN forceren!
+                    if !rDev.isOn {
+                        // Hardware bevestigt nu ook dat het UIT staat:
+                        devices[idx].isOn = false
+                    }
+                } else if isOverride && overrideState == true {
+                    // Gebruiker heeft dit apparaat handmatig AANgeschakeld.
+                    // Gun minstens 15s latency window. Als na 15s Tuya meldt dat het UIT is,
+                    // dan heeft een fysieke timer/knop hem uitgezet:
+                    if secondsSinceMod >= 15.0 && !rDev.isOn {
+                        devices[idx].isOn = false
+                        devices[idx].manualOverrideState = nil
+                        devices[idx].manualOverrideUntil = nil
+                        devices[idx].lastTurnedOnTime = nil
+                        devices[idx].lastModifiedAt = Date()
+                    }
+                } else {
+                    // Geen actieve handmatige overschrijving: Tuya Cloud is leidend
+                    if secondsSinceMod >= 5.0 || devices[idx].isOn == rDev.isOn {
+                        if devices[idx].isOn != rDev.isOn {
+                            devices[idx].isOn = rDev.isOn
+                            devices[idx].lastModifiedAt = Date()
+                            if !rDev.isOn {
+                                devices[idx].lastTurnedOnTime = nil
+                            }
+                        }
+                    }
                 }
                 if !rDev.switchCode.isEmpty {
                     devices[idx].switchCode = rDev.switchCode
@@ -1401,25 +1436,37 @@ public actor TuyaCloudManager {
 
 
 // MARK: - 17. SMART LAB & TUYA STEKKERS HUB
+private enum SmartHubSubSheet: String, Identifiable {
+    case addDevice
+    case tuyaCloud
+    case spaceCalculator
+    case opticalHygrometer
+    case autopilotTest
+    case manualSchedules
+    case deviceLog
+    case piHub
+    case piHubLog
+    case homeAssistant
+    case advancedClimate
+    case remoteMonitor
+    case maintenance
+    case cleanroomVoice
+    case piVideoArchive
+    case nfcBadge
+    case nfcProgrammer
+    case meshCluster
+
+    var id: String { rawValue }
+}
+
 struct SmartEnvironmentHubView: View {
     @EnvironmentObject var store: MycoStore
     @Environment(\.dismiss) private var dismiss
-    @State private var showAddDevice = false
-    @State private var showTuyaCloudSheet = false
+    @State private var activeHubSheet: SmartHubSubSheet? = nil
     @State private var showConfirmClearAll = false
-    @State private var showSpaceCalculator = false
-    @State private var showAutopilotTest = false
-    @State private var showManualSchedulesSheet = false
-    @State private var showDeviceLogSheet = false
     @State private var showConfirmClearLogs = false
     @State private var editingDevice: SmartDeviceItem? = nil
-    @State private var showOpticalHygrometerSheet = false
     @State private var isSyncingTuya: Bool = false
-    @State private var showTuyaDiagnostics: Bool = false
-    @State private var showTuyaMatrixSheet: Bool = false
-    @State private var showPiHubSheet: Bool = false
-    @State private var showPiHubLogSheet: Bool = false
-    @State private var showHomeAssistantSheet: Bool = false
     @State private var showWebhookCopiedAlert: Bool = false
     
     private var tuyaStatusColor: Color {
@@ -1500,7 +1547,7 @@ struct SmartEnvironmentHubView: View {
                             // Quick Autopilot Actions: Test & Manual Intervals
                             HStack(spacing: 8) {
                                 Button {
-                                    showAutopilotTest = true
+                                    activeHubSheet = .autopilotTest
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "bolt.badge.automatic.fill")
@@ -1517,7 +1564,7 @@ struct SmartEnvironmentHubView: View {
                                 }
                                 
                                 Button {
-                                    showManualSchedulesSheet = true
+                                    activeHubSheet = .manualSchedules
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "timer")
@@ -1924,7 +1971,7 @@ struct SmartEnvironmentHubView: View {
                             Spacer()
                             
                             Button {
-                                showSpaceCalculator = true
+                                activeHubSheet = .spaceCalculator
                             } label: {
                                 Text(store.t(nl: "Formaat & AI", en: "Size & AI"))
                                     .font(.caption.bold())
@@ -1972,7 +2019,7 @@ struct SmartEnvironmentHubView: View {
                             Spacer()
                             
                             Button {
-                                showOpticalHygrometerSheet = true
+                                activeHubSheet = .opticalHygrometer
                             } label: {
                                 Text(store.t(nl: "Open Scanner", en: "Open Scanner"))
                                     .font(.caption.bold())
@@ -1984,6 +2031,9 @@ struct SmartEnvironmentHubView: View {
                             }
                         }
                     }
+
+                    // CLEANROOM AI, CAMERA & TOEGANG (CENTRAL MODULE MATRIX)
+                    cleanroomAIModulesCard
                     
                     // Climate Environment Header
                     MycoCard {
@@ -2071,6 +2121,22 @@ struct SmartEnvironmentHubView: View {
                                     .font(.subheadline.bold())
                                     .foregroundColor(.white)
                                 Spacer()
+                                Button {
+                                    activeHubSheet = .advancedClimate
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "slider.horizontal.3")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text(store.t(nl: "Drempels", en: "Thresholds"))
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                    .foregroundColor(MycoTheme.blue)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(MycoTheme.blue.opacity(0.15))
+                                    .cornerRadius(6)
+                                }
+                                .buttonStyle(.plain)
                                 Text(store.db.environmentConfig.isPinningInductionActive ? "PINNING SHOCK" : (store.db.environmentConfig.isCurrentlyDayTime ? "DAG CYCLUS" : "NACHT CYCLUS"))
                                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 6)
@@ -2180,7 +2246,7 @@ struct SmartEnvironmentHubView: View {
                                     .foregroundColor(MycoTheme.textSecondary)
                                     
                                     Button {
-                                        showAddDevice = true
+                                        activeHubSheet = .addDevice
                                     } label: {
                                         HStack(spacing: 6) {
                                             Image(systemName: "plus.circle.fill")
@@ -2195,9 +2261,8 @@ struct SmartEnvironmentHubView: View {
                                     }
                                     .padding(.top, 4)
                                 }
-                            } else {
+                            } else if let h = store.latestSensorHumidityPct {
                                 // SENSOR DATA PRESENT: Dynamic real analysis!
-                                let h = store.latestSensorHumidityPct!
                                 let targetH = store.db.environmentConfig.targetHumidityPct
                                 let isLow = h < (targetH - 3.0)
                                 
@@ -2223,7 +2288,7 @@ struct SmartEnvironmentHubView: View {
                                             if let plug = store.db.smartDevices.first(where: { $0.deviceType == "Humidifier" }) {
                                                 store.toggleSmartDevice(id: plug.id)
                                             } else {
-                                                showAddDevice = true
+                                                activeHubSheet = .addDevice
                                             }
                                         } label: {
                                             Text(store.t(nl: "⚡️ Activeer Luchtbevochtiger", en: "⚡️ Trigger Humidifier"))
@@ -2239,7 +2304,7 @@ struct SmartEnvironmentHubView: View {
                                             if let fan = store.db.smartDevices.first(where: { $0.deviceType == "ExhaustFan" }) {
                                                 store.toggleSmartDevice(id: fan.id)
                                             } else {
-                                                showAddDevice = true
+                                                activeHubSheet = .addDevice
                                             }
                                         } label: {
                                             Text(store.t(nl: "🌪 5m FAE Cyclus", en: "🌪 5m FAE Cycle"))
@@ -2287,7 +2352,7 @@ struct SmartEnvironmentHubView: View {
                             }
                             
                             Button {
-                                showAddDevice = true
+                                activeHubSheet = .addDevice
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "plus.circle.fill")
@@ -2305,7 +2370,7 @@ struct SmartEnvironmentHubView: View {
                                 message: store.t(nl: "Voeg je eigen Tuya of Smart Life stekkers, bevochtiger of ventilatoren toe met de knop hierboven.", en: "Add your own Tuya or Smart Life plugs, humidifiers or fans using the button above."),
                                 buttonTitle: store.t(nl: "+ Smart Stekker Toevoegen", en: "+ Add Smart Plug")
                             ) {
-                                showAddDevice = true
+                                activeHubSheet = .addDevice
                             }
                         } else {
                             ForEach(store.db.smartDevices) { device in
@@ -2360,7 +2425,7 @@ struct SmartEnvironmentHubView: View {
                                 Spacer()
                                 
                                 Button {
-                                    showPiHubSheet = true
+                                    activeHubSheet = .piHub
                                 } label: {
                                     Text(store.t(nl: "Beheer", en: "Manage"))
                                         .font(.caption.bold())
@@ -2410,6 +2475,38 @@ struct SmartEnvironmentHubView: View {
                                             .foregroundColor(MycoTheme.textSecondary)
                                     }
                                 }
+
+                                let activeWebCode = store.db.environmentConfig.effectiveCleanroomAccessCode
+                                if !activeWebCode.isEmpty {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "lock.shield.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.cyan)
+                                        Text(store.t(nl: "Cleanroom Koppelcode:", en: "Cleanroom Access Code:"))
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundColor(MycoTheme.textSecondary)
+                                        Text(activeWebCode)
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundColor(.white)
+                                        Spacer()
+                                        Button {
+                                            UIPasteboard.general.string = activeWebCode
+                                        } label: {
+                                            Image(systemName: "doc.on.doc")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.cyan)
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(Color.cyan.opacity(0.10))
+                                    .cornerRadius(7)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.cyan.opacity(0.28), lineWidth: 1))
+                                    .onTapGesture {
+                                        activeHubSheet = .piHub
+                                    }
+                                }
                                 
                                 // Action Bar
                                 HStack(spacing: 8) {
@@ -2440,7 +2537,7 @@ struct SmartEnvironmentHubView: View {
                                     .disabled(store.isSyncingPiHub)
                                     
                                     Button {
-                                        showPiHubLogSheet = true
+                                        activeHubSheet = .piHubLog
                                     } label: {
                                         HStack(spacing: 4) {
                                             Image(systemName: "list.bullet.rectangle.portrait.fill")
@@ -2458,7 +2555,7 @@ struct SmartEnvironmentHubView: View {
                                     
                                     // Eenmalig koppelen wizard button
                                     Button {
-                                        showTuyaCloudSheet = true
+                                        activeHubSheet = .tuyaCloud
                                     } label: {
                                         HStack(spacing: 3) {
                                             Image(systemName: "link.badge.plus")
@@ -2523,7 +2620,7 @@ struct SmartEnvironmentHubView: View {
                                 }
                                 
                                 Button {
-                                    showDeviceLogSheet = true
+                                    activeHubSheet = .deviceLog
                                 } label: {
                                     HStack {
                                         Text(store.t(
@@ -2561,7 +2658,7 @@ struct SmartEnvironmentHubView: View {
                             
                             HStack(spacing: 10) {
                                 Button {
-                                    showHomeAssistantSheet = true
+                                    activeHubSheet = .homeAssistant
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "doc.text.fill")
@@ -2607,57 +2704,78 @@ struct SmartEnvironmentHubView: View {
                         .foregroundColor(MycoTheme.blue)
                 }
             }
-            .sheet(isPresented: $showAddDevice) {
-                AddSmartDeviceSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showTuyaCloudSheet) {
-                TuyaSetupWizardSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showSpaceCalculator) {
-                GrowSpaceSizeAndAIClimateView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showOpticalHygrometerSheet) {
-                MycoOpticalHygrometerView()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showAutopilotTest) {
-                AutopilotQuickTestSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showManualSchedulesSheet) {
-                AutopilotDeviceSchedulesSheet()
-                    .environmentObject(store)
+            .sheet(item: $activeHubSheet) { sheet in
+                switch sheet {
+                case .addDevice:
+                    AddSmartDeviceSheet()
+                        .environmentObject(store)
+                case .tuyaCloud:
+                    TuyaSetupWizardSheet()
+                        .environmentObject(store)
+                case .spaceCalculator:
+                    GrowSpaceSizeAndAIClimateView()
+                        .environmentObject(store)
+                case .opticalHygrometer:
+                    MycoOpticalHygrometerView()
+                        .environmentObject(store)
+                case .autopilotTest:
+                    AutopilotQuickTestSheet()
+                        .environmentObject(store)
+                case .manualSchedules:
+                    AutopilotDeviceSchedulesSheet()
+                        .environmentObject(store)
+                case .deviceLog:
+                    DeviceActivityLogSheet()
+                        .environmentObject(store)
+                case .piHub:
+                    PiLabHubSettingsSheet()
+                        .environmentObject(store)
+                case .piHubLog:
+                    PiLabHubLogSheet()
+                        .environmentObject(store)
+                case .homeAssistant:
+                    HomeAssistantYamlSheet()
+                        .environmentObject(store)
+                case .advancedClimate:
+                    NavigationStack {
+                        AdvancedClimateAndLabSettingsSubmenuView()
+                            .environmentObject(store)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button(store.t(nl: "Gereed", en: "Done")) {
+                                        activeHubSheet = nil
+                                    }
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(MycoTheme.blue)
+                                }
+                            }
+                    }
+                case .remoteMonitor:
+                    RemoteLabMonitorView()
+                        .environmentObject(store)
+                case .maintenance:
+                    MaintenanceModeSheet()
+                        .environmentObject(store)
+                case .cleanroomVoice:
+                    CleanroomVoiceConsoleView()
+                        .environmentObject(store)
+                case .piVideoArchive:
+                    TimelapseGallerySheet(initialTab: .piHubArchive)
+                        .environmentObject(store)
+                case .nfcBadge:
+                    MycoLabBadgeHUDSheet()
+                        .environmentObject(store)
+                case .nfcProgrammer:
+                    MycoNFCProgrammerSheet()
+                        .environmentObject(store)
+                case .meshCluster:
+                    MycoMeshClusterHUDView()
+                        .environmentObject(store)
+                }
             }
             .sheet(item: $editingDevice) { dev in
                 EditSmartDeviceSheet(device: dev)
                     .id(dev.id)
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showDeviceLogSheet) {
-                DeviceActivityLogSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showTuyaDiagnostics) {
-                TuyaCloudDiagnosticsSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showTuyaMatrixSheet) {
-                TuyaCloudScheduleMatrixSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showPiHubSheet) {
-                PiLabHubSettingsSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showPiHubLogSheet) {
-                PiLabHubLogSheet()
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showHomeAssistantSheet) {
-                HomeAssistantYamlSheet()
                     .environmentObject(store)
             }
             .alert(store.t(nl: "API Sleutel Gekopieerd", en: "API Key Copied"), isPresented: $showWebhookCopiedAlert) {
@@ -2713,6 +2831,140 @@ struct SmartEnvironmentHubView: View {
         case "Light": return "Lamp"
         default: return "Stekker"
         }
+    }
+
+    private var cleanroomAIModulesCard: some View {
+        MycoCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "brain.head.profile")
+                        .foregroundColor(Color.cyan)
+                    Text(store.t(nl: "Cleanroom AI, Camera & Toegang", en: "Cleanroom AI, Camera & Access"))
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                    Spacer()
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    hubModuleButton(
+                        title: store.t(nl: "Kweekcamera", en: "Grow Camera"),
+                        subtitle: store.t(nl: "Live stream & audio", en: "Live stream & audio"),
+                        icon: "video.badge.waveform.fill",
+                        color: .teal
+                    ) { activeHubSheet = .remoteMonitor }
+
+                    hubModuleButton(
+                        title: store.t(nl: "Onderhoudsmodus", en: "Maintenance Mode"),
+                        subtitle: store.db.environmentConfig.isMaintenanceModeActive
+                            ? store.t(nl: "Actief • Autopilot uit", en: "Active • Autopilot off")
+                            : store.t(nl: "Standby • Veilig werken", en: "Standby • Work safe"),
+                        icon: "wrench.and.screwdriver.fill",
+                        color: .orange
+                    ) { activeHubSheet = .maintenance }
+
+                    hubModuleButton(
+                        title: store.t(nl: "Spraak AI Console", en: "Cleanroom Voice AI"),
+                        subtitle: store.t(nl: "Hands-free spraaksturing", en: "Hands-free voice control"),
+                        icon: "waveform.and.mic",
+                        color: .purple
+                    ) { activeHubSheet = .cleanroomVoice }
+
+                    hubModuleButton(
+                        title: store.t(nl: "Pi Video Archief", en: "Pi Video Archive"),
+                        subtitle: store.t(nl: "Opnames & timelapses", en: "Recordings & timelapses"),
+                        icon: "externaldrive.badge.timemachine",
+                        color: .cyan
+                    ) { activeHubSheet = .piVideoArchive }
+
+                    hubModuleButton(
+                        title: store.t(nl: "NFC Lab Pas", en: "NFC Lab Pass"),
+                        subtitle: store.t(nl: "Scan badge / airlock", en: "Scan badge / airlock"),
+                        icon: "wave.3.forward",
+                        color: MycoTheme.blue
+                    ) { activeHubSheet = .nfcBadge }
+
+                    hubModuleButton(
+                        title: store.t(nl: "NFC Studio", en: "NFC Studio"),
+                        subtitle: store.t(nl: "Programmeer NFC tags", en: "Program NFC tags"),
+                        icon: "wave.3.forward.circle.fill",
+                        color: MycoTheme.amber
+                    ) { activeHubSheet = .nfcProgrammer }
+                }
+
+                Button {
+                    activeHubSheet = .meshCluster
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "circle.grid.cross.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.purple)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("MycoMesh AI Cluster")
+                                .font(.caption.bold())
+                                .foregroundColor(.white)
+                            Text("\(MycoMeshAIComputeCoordinator.shared.onlineNodesCount) Nodes • Pi & Apple Silicon")
+                                .font(.system(size: 10))
+                                .foregroundColor(MycoTheme.textSecondary)
+                        }
+                        Spacer()
+                        Text("BÈTA")
+                            .font(.system(size: 8, weight: .black))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.purple)
+                            .cornerRadius(4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(MycoTheme.textSecondary)
+                    }
+                    .padding(10)
+                    .background(Color.white.opacity(0.05))
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.purple.opacity(0.3), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func hubModuleButton(
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(color)
+                        .frame(width: 26, height: 26)
+                        .background(color.opacity(0.18))
+                        .clipShape(Circle())
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(MycoTheme.textSecondary)
+                }
+                Text(title)
+                    .font(.caption.bold())
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 10))
+                    .foregroundColor(MycoTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(10)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(color.opacity(0.25), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -2842,7 +3094,7 @@ struct TuyaCloudDiagnosticsSheet: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: (report?.tokenValid ?? false) ? "checkmark.seal.fill" : "lock.shield.fill")
                                         .foregroundColor((report?.tokenValid ?? false) ? Color.green : Color.orange)
-                                    Text((report?.tokenValid ?? false) ? "Actief" : "Standby")
+                                    Text((report?.tokenValid ?? false) ? store.t(nl: "Actief", en: "Active") : "Standby")
                                         .font(.title3.bold())
                                         .foregroundColor(.white)
                                 }
@@ -4634,6 +4886,46 @@ struct AutopilotDeviceSchedulesSheet: View {
                             .padding(10)
                             .background(Color.white.opacity(0.05))
                             .cornerRadius(8)
+
+                            // Algemeen Schema Ingangstijdstip
+                            VStack(alignment: .leading, spacing: 6) {
+                                let hasCustomStart = store.db.environmentConfig.scheduleEffectiveFrom != nil
+                                Toggle(isOn: Binding(
+                                    get: { hasCustomStart },
+                                    set: { val in
+                                        store.db.environmentConfig.scheduleEffectiveFrom = val ? Date() : nil
+                                        store.save()
+                                    }
+                                )) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "calendar.badge.clock")
+                                            .foregroundColor(Color.cyan)
+                                        Text(store.t(nl: "Algemeen Schema Ingangstijdstip", en: "Global Schedule Effective Moment"))
+                                            .font(.caption.bold())
+                                            .foregroundColor(.white)
+                                    }
+                                }
+                                .tint(Color.cyan)
+
+                                if hasCustomStart {
+                                    DatePicker(
+                                        store.t(nl: "Klimaatschema actief vanaf:", en: "Climate plan effective from:"),
+                                        selection: Binding(
+                                            get: { store.db.environmentConfig.scheduleEffectiveFrom ?? Date() },
+                                            set: { val in
+                                                store.db.environmentConfig.scheduleEffectiveFrom = val
+                                                store.save()
+                                            }
+                                        ),
+                                        displayedComponents: [.date, .hourAndMinute]
+                                    )
+                                    .font(.caption)
+                                    .foregroundColor(.white)
+                                }
+                            }
+                            .padding(10)
+                            .background(Color.cyan.opacity(0.08))
+                            .cornerRadius(8)
                         }
                     }
 
@@ -4781,8 +5073,14 @@ struct AutopilotDeviceSchedulesSheet: View {
                             get: { dev.autopilotMode },
                             set: { val in
                                 if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
+                                    let now = Date()
                                     store.db.smartDevices[idx].autopilotMode = val
-                                    store.save()
+                                    store.db.smartDevices[idx].lastModifiedAt = now
+                                    store.db.smartDevices[idx].lastCustomExecutionTime = now
+                                    store.saveImmediately()
+                                    Task { await store.syncSchedulesToPiHub(forceResetStart: true) }
+                                    MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "autopilot_mode_changed")
+                                    MycoSyncManager.shared.sendSyncPayload(reason: "autopilot_mode_changed")
                                 }
                             }
                         )) {
@@ -4806,7 +5104,10 @@ struct AutopilotDeviceSchedulesSheet: View {
                                         set: { val in
                                             if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
                                                 store.db.smartDevices[idx].customIntervalHours = val
-                                                store.save()
+                                                store.db.smartDevices[idx].lastModifiedAt = Date()
+                                                store.saveImmediately()
+                                                Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
+                                                MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "interval_hours_changed")
                                             }
                                         }
                                     ), in: 0...48) {
@@ -4819,7 +5120,10 @@ struct AutopilotDeviceSchedulesSheet: View {
                                         set: { val in
                                             if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
                                                 store.db.smartDevices[idx].customIntervalMinutes = val
-                                                store.save()
+                                                store.db.smartDevices[idx].lastModifiedAt = Date()
+                                                store.saveImmediately()
+                                                Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
+                                                MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "interval_minutes_changed")
                                             }
                                         }
                                     ), in: 0...55, step: 5) {
@@ -4843,7 +5147,10 @@ struct AutopilotDeviceSchedulesSheet: View {
                                     set: { val in
                                         if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
                                             store.db.smartDevices[idx].customDurationMinutes = val
-                                            store.save()
+                                            store.db.smartDevices[idx].lastModifiedAt = Date()
+                                            store.saveImmediately()
+                                            Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
+                                            MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "duration_minutes_changed")
                                         }
                                     }
                                 ), in: 1...180) {
@@ -4876,7 +5183,8 @@ struct AutopilotDeviceSchedulesSheet: View {
                                     set: { val in
                                         if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
                                             store.db.smartDevices[idx].scheduleEffectiveFrom = val ? Date() : nil
-                                            store.save()
+                                            store.saveImmediately()
+                                            Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
                                         }
                                     }
                                 )) {
@@ -4898,7 +5206,8 @@ struct AutopilotDeviceSchedulesSheet: View {
                                             set: { val in
                                                 if let idx = store.db.smartDevices.firstIndex(where: { $0.id == dev.id }) {
                                                     store.db.smartDevices[idx].scheduleEffectiveFrom = val
-                                                    store.save()
+                                                    store.saveImmediately()
+                                                    Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
                                                 }
                                             }
                                         ),
@@ -4983,7 +5292,10 @@ struct AutopilotDeviceSchedulesSheet: View {
                 store.db.smartDevices[idx].customIntervalHours = h
                 store.db.smartDevices[idx].customIntervalMinutes = m
                 store.db.smartDevices[idx].customDurationMinutes = d
-                store.save()
+                store.db.smartDevices[idx].lastModifiedAt = Date()
+                store.saveImmediately()
+                Task { await store.syncSchedulesToPiHub(forceResetStart: false) }
+                MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "preset_applied")
                 let gen = UIImpactFeedbackGenerator(style: .light)
                 gen.impactOccurred()
             }
@@ -5401,7 +5713,7 @@ struct EditSmartDeviceSheet: View {
                         .padding(.vertical, 4)
                     }
                 } else if brand.localizedCaseInsensitiveContains("shelly") {
-                    Section(header: Text("Shelly (Lokaal Wi-Fi / REST)")) {
+                    Section(header: Text(store.t(nl: "Shelly (Lokaal Wi-Fi / REST)", en: "Shelly (Local Wi-Fi / REST)"))) {
                         TextField(store.t(nl: "Shelly IP-adres (bijv. 192.168.1.120)", en: "Shelly IP (e.g. 192.168.1.120)"), text: $tuyaDeviceID)
                             .font(.system(.body, design: .monospaced))
                     }
@@ -5473,7 +5785,7 @@ struct EditSmartDeviceSheet: View {
         if !tuyaDeviceID.isEmpty {
             store.db.deletedTuyaDeviceIDs.removeAll { $0 == tuyaDeviceID }
         }
-        store.db.smartDevices[idx].name = name.isEmpty ? "Apparaat" : name
+        store.db.smartDevices[idx].name = name.isEmpty ? store.t(nl: "Apparaat", en: "Device") : name
         store.db.smartDevices[idx].deviceType = deviceType
         store.db.smartDevices[idx].brand = brand
         store.db.smartDevices[idx].webhookURL = webhookURL
@@ -5502,6 +5814,7 @@ struct EditSmartDeviceSheet: View {
         store.db.environmentConfig.lastHumidifierExecutionTime = now
         
         store.saveImmediately()
+        Task { await store.syncSchedulesToPiHub(forceResetStart: true) }
         MycoSyncManager.shared.sendSyncPayload(reason: "smart_device_changed")
     }
 }
@@ -5675,7 +5988,7 @@ struct AddSmartDeviceSheet: View {
                         .padding(.vertical, 4)
                     }
                 } else if brand.localizedCaseInsensitiveContains("shelly") {
-                    Section(header: Text("Shelly (Lokaal Wi-Fi / REST)"), footer: Text(store.t(nl: "Schakelt 100% lokaal via Wi-Fi met directe HTTP aanroep (geen cloud nodig).", en: "Switches 100% locally via Wi-Fi with direct HTTP call (no cloud needed)."))) {
+                    Section(header: Text(store.t(nl: "Shelly (Lokaal Wi-Fi / REST)", en: "Shelly (Local Wi-Fi / REST)")), footer: Text(store.t(nl: "Schakelt 100% lokaal via Wi-Fi met directe HTTP aanroep (geen cloud nodig).", en: "Switches 100% locally via Wi-Fi with direct HTTP call (no cloud needed)."))) {
                         HStack {
                             TextField(store.t(nl: "Shelly IP-adres (bijv. 192.168.1.120)", en: "Shelly IP (e.g. 192.168.1.120)"), text: $tuyaDeviceID)
                                 .font(.system(.body, design: .monospaced))
@@ -5714,7 +6027,7 @@ struct AddSmartDeviceSheet: View {
                             .font(.system(.caption, design: .monospaced))
                     }
                 } else {
-                    Section(header: Text("Tuya / Smart Life Stekker"), footer: Text(store.t(nl: "Vul het Device ID van je Tuya / Smart Life stekker in. De 24/7 Autopilot schakelt deze automatisch aan en uit.", en: "Enter the Device ID of your Tuya / Smart Life plug. 24/7 Autopilot will switch it automatically."))) {
+                    Section(header: Text(store.t(nl: "Tuya / Smart Life Stekker", en: "Tuya / Smart Life Plug")), footer: Text(store.t(nl: "Vul het Device ID van je Tuya / Smart Life stekker in. De 24/7 Autopilot schakelt deze automatisch aan en uit.", en: "Enter the Device ID of your Tuya / Smart Life plug. 24/7 Autopilot will switch it automatically."))) {
                         HStack {
                             TextField(store.t(nl: "Tuya Stekker Device ID", en: "Tuya Plug Device ID"), text: $tuyaDeviceID)
                                 .font(.system(.body, design: .monospaced))
@@ -5935,7 +6248,7 @@ struct AddSmartDeviceSheet: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(store.t(nl: "Opslaan", en: "Save")) {
                         let item = SmartDeviceItem(
-                            name: name.isEmpty ? "Nieuwe Stekker" : name,
+                            name: name.isEmpty ? store.t(nl: "Nieuwe Stekker", en: "New Plug") : name,
                             deviceType: deviceType,
                             brand: brand,
                             webhookURL: webhookURL,
@@ -5968,7 +6281,7 @@ struct AddSmartDeviceSheet: View {
                         MycoSyncManager.shared.broadcastDeviceAdded(item)
                         MycoSyncManager.shared.sendSyncPayload(reason: "smart_device_added")
                         MycoSyncManager.shared.triggerToast(
-                            message: "✅ \(item.name) toegevoegd & opgeslagen!"
+                            message: store.t(nl: "✅ \(item.name) toegevoegd & opgeslagen!", en: "✅ \(item.name) added & saved!")
                         )
                         dismiss()
                     }
@@ -6687,6 +7000,7 @@ struct PiLabHubSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     
     @State private var hubIP: String = ""
+    @State private var hubTailscaleIP: String = ""
     @State private var hubPort: String = "8088"
     @State private var isTesting: Bool = false
     @State private var isScanningNetwork: Bool = false
@@ -6695,6 +7009,10 @@ struct PiLabHubSettingsSheet: View {
     @State private var hubStorageLabel: String? = nil
     @State private var hubStorageFreeGb: Double? = nil
     @State private var hubStorageTotalGb: Double? = nil
+    @State private var revealAccessCode: Bool = true
+    @State private var customAccessCodeInput: String = ""
+    @State private var showAccessQR: Bool = false
+    @State private var copiedAccessCode: Bool = false
     
     var body: some View {
         NavigationStack {
@@ -6733,29 +7051,209 @@ struct PiLabHubSettingsSheet: View {
                     .padding(.vertical, 4)
                 }
                 
+                // Cleanroom Web & WallPanel Koppelcode (Auto-Synced)
+                Section(header: Text(store.t(nl: "🔐 Cleanroom Web & WallPanel Koppelcode", en: "🔐 Cleanroom Web & WallPanel Access Code"))) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        let code = store.db.environmentConfig.effectiveCleanroomAccessCode
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.t(nl: "Actieve Koppelcode (Alle Systemen)", en: "Active Access Code (All Systems)"))
+                                    .font(.caption)
+                                    .foregroundColor(MycoTheme.textSecondary)
+                                Text(code.isEmpty ? "—" : (revealAccessCode ? code : "••••••••••••"))
+                                    .font(.system(size: 18, weight: .heavy, design: .monospaced))
+                                    .foregroundColor(.cyan)
+                                    .textSelection(.enabled)
+                            }
+                            Spacer()
+                            Button {
+                                revealAccessCode.toggle()
+                            } label: {
+                                Image(systemName: revealAccessCode ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(MycoTheme.textSecondary)
+                                    .padding(7)
+                                    .background(Color.white.opacity(0.06))
+                                    .cornerRadius(8)
+                            }
+                            .buttonStyle(.borderless)
+
+                            Button {
+                                let c = store.ensureCleanroomAccessCode(autoGenerateIfMissing: true)
+                                UIPasteboard.general.string = c
+                                copiedAccessCode = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    copiedAccessCode = false
+                                }
+                            } label: {
+                                Image(systemName: copiedAccessCode ? "checkmark" : "doc.on.doc.fill")
+                                    .foregroundColor(copiedAccessCode ? .green : MycoTheme.blue)
+                                    .padding(7)
+                                    .background((copiedAccessCode ? Color.green : MycoTheme.blue).opacity(0.16))
+                                    .cornerRadius(8)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+
+                        if !store.piWebAuthSyncedMessage.isEmpty {
+                            HStack(spacing: 5) {
+                                Circle().fill(store.piHubStatusOnline ? Color.green : Color.orange).frame(width: 7, height: 7)
+                                Text(store.piWebAuthSyncedMessage)
+                                    .font(.caption2)
+                                    .foregroundColor(store.piHubStatusOnline ? .green : .orange)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Button {
+                                _ = store.ensureCleanroomAccessCode(forceRegenerate: true)
+                                customAccessCodeInput = ""
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if store.isSyncingWebAccessCode {
+                                        ProgressView().scaleEffect(0.75)
+                                    } else {
+                                        Image(systemName: "arrow.triangle.2.circlepath")
+                                    }
+                                    Text(store.t(nl: "Genereer Nieuwe Code", en: "Generate New Code"))
+                                        .font(.caption.bold())
+                                }
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(MycoTheme.blue)
+                                .cornerRadius(8)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(store.isSyncingWebAccessCode)
+
+                            Button {
+                                showAccessQR.toggle()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "qrcode")
+                                    Text(showAccessQR ? store.t(nl: "Verberg QR", en: "Hide QR") : store.t(nl: "Toon QR", en: "Show QR"))
+                                        .font(.caption.bold())
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color.purple.opacity(0.75))
+                                .cornerRadius(8)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+
+                        if showAccessQR, !code.isEmpty {
+                            let qrUrl = "http://\(store.db.environmentConfig.effectivePiHubIP):\(store.db.environmentConfig.effectivePiHubPort)/login#code=\(code.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? code)"
+                            if let qrImg = generateCleanroomQRImage(from: qrUrl) {
+                                VStack(spacing: 6) {
+                                    Image(uiImage: qrImg)
+                                        .interpolation(.none)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 150, height: 150)
+                                        .padding(8)
+                                        .background(Color.white)
+                                        .cornerRadius(10)
+                                    Text(store.t(
+                                        nl: "Scan met telefoon of tablet om direct in te loggen op Cleanroom",
+                                        en: "Scan with phone or tablet to sign in directly to Cleanroom"
+                                    ))
+                                    .font(.caption2)
+                                    .foregroundColor(MycoTheme.textSecondary)
+                                    .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField(store.t(nl: "Of eigen code (min. 6 tekens)...", en: "Or custom code (min. 6 chars)..."), text: $customAccessCodeInput)
+                                .font(.caption)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.06))
+                                .cornerRadius(7)
+                            Button(store.t(nl: "Toepassen", en: "Apply")) {
+                                let txt = customAccessCodeInput
+                                Task {
+                                    if await store.setCustomCleanroomAccessCode(txt) {
+                                        customAccessCodeInput = ""
+                                    }
+                                }
+                            }
+                            .font(.caption.bold())
+                            .foregroundColor(.cyan)
+                            .buttonStyle(.borderless)
+                            .disabled(customAccessCodeInput.trimmingCharacters(in: .whitespacesAndNewlines).count < 6)
+                        }
+
+                        Text(store.t(
+                            nl: "Deze koppelcode wordt automatisch gesynchroniseerd met je Raspberry Pi, WallPanel en gekoppelde iPhones. Alle andere web-sessies worden bij rotatie direct vernieuwd.",
+                            en: "This access code is automatically synced with your Raspberry Pi, WallPanel, and paired iPhones. Rotating it automatically refreshes other web sessions."
+                        ))
+                        .font(.caption2)
+                        .foregroundColor(MycoTheme.textSecondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 // Network settings
-                Section(header: Text(store.t(nl: "Netwerkadres Hub", en: "Hub Network Address"))) {
-                    HStack {
-                        Text(store.t(nl: "Host / IP Adres", en: "Host / IP Address"))
-                            .foregroundColor(.white)
-                        Spacer()
-                        #if DEBUG
-                        TextField("192.168.50.115", text: $hubIP)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundColor(MycoTheme.blue)
-                            .keyboardType(.numbersAndPunctuation)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        #else
-                        TextField("pi-lab.local", text: $hubIP)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundColor(MycoTheme.blue)
-                            .keyboardType(.numbersAndPunctuation)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        #endif
+                Section(header: Text(store.t(nl: "Netwerkadressen & Failover Routing", en: "Network Addresses & Failover Routing"))) {
+                    // 1. Local Wi-Fi / LAN IP
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(store.t(nl: "Lokaal IP (Thuis)", en: "Local IP (Home)"))
+                                .foregroundColor(.white)
+                            Spacer()
+                            #if DEBUG
+                            TextField("192.168.50.115", text: $hubIP)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundColor(MycoTheme.blue)
+                                .keyboardType(.numbersAndPunctuation)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            #else
+                            TextField("pi-lab.local", text: $hubIP)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundColor(MycoTheme.blue)
+                                .keyboardType(.numbersAndPunctuation)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            #endif
+                        }
+                        Text(store.t(nl: "Bliksemsnelle (<5ms) communicatie binnen hetzelfde Wi-Fi netwerk.", en: "Ultra-fast (<5ms) communication within the local Wi-Fi."))
+                            .font(.system(size: 10))
+                            .foregroundColor(MycoTheme.textSecondary)
                     }
                     
+                    // 2. Tailscale Remote Mesh IP
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            HStack(spacing: 5) {
+                                Image(systemName: "shield.checkered")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Color.cyan)
+                                Text(store.t(nl: "Tailscale IP (4G/5G)", en: "Tailscale IP (4G/5G)"))
+                                    .foregroundColor(.white)
+                            }
+                            Spacer()
+                            TextField("100.x.y.z", text: $hubTailscaleIP)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundColor(Color.cyan)
+                                .keyboardType(.numbersAndPunctuation)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                        }
+                        Text(store.t(nl: "Automatische failover: als je buitenshuis bent, schakelt MycoLab geruisloos over naar Tailscale.", en: "Automatic failover: when away from home, MycoLab silently routes via Tailscale."))
+                            .font(.system(size: 10))
+                            .foregroundColor(MycoTheme.textSecondary)
+                    }
+                    
+                    // 3. Port
                     HStack {
                         Text(store.t(nl: "Poort", en: "Port"))
                             .foregroundColor(.white)
@@ -6765,6 +7263,23 @@ struct PiLabHubSettingsSheet: View {
                             .foregroundColor(MycoTheme.blue)
                             .keyboardType(.numberPad)
                     }
+                    
+                    // 4. Active Route Status Indicator
+                    HStack {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(store.piHubStatusOnline ? Color.green : Color.orange)
+                                .frame(width: 8, height: 8)
+                            Text(store.t(nl: "Actieve Verbinding:", en: "Active Connection:"))
+                                .font(.caption.bold())
+                                .foregroundColor(.white)
+                        }
+                        Spacer()
+                        Text(store.activeHubRouteType)
+                            .font(.caption.monospaced())
+                            .foregroundColor(store.piHubStatusOnline ? Color.green : MycoTheme.textSecondary)
+                    }
+                    .padding(.vertical, 2)
                     
                     // Quick Preset Buttons & Auto-Discovery
                     VStack(alignment: .leading, spacing: 8) {
@@ -7080,7 +7595,10 @@ struct PiLabHubSettingsSheet: View {
             }
             .onAppear {
                 hubIP = store.db.environmentConfig.effectivePiHubIP
+                hubTailscaleIP = store.db.environmentConfig.effectivePiHubTailscaleIP
                 hubPort = "\(store.db.environmentConfig.effectivePiHubPort)"
+                _ = store.ensureCleanroomAccessCode(autoGenerateIfMissing: true)
+                Task { await store.syncCleanroomAccessCodeToPi() }
                 testConnection()
             }
         }
@@ -7088,6 +7606,7 @@ struct PiLabHubSettingsSheet: View {
     
     private func saveSettings() {
         store.db.environmentConfig.piHubIP = hubIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.db.environmentConfig.piHubTailscaleIP = hubTailscaleIP.trimmingCharacters(in: .whitespacesAndNewlines)
         if let p = Int(hubPort.trimmingCharacters(in: .whitespacesAndNewlines)), p > 0 {
             store.db.environmentConfig.piHubPort = p
         }
@@ -7095,8 +7614,21 @@ struct PiLabHubSettingsSheet: View {
         Task {
             _ = await store.checkPiHubOnline()
             await store.syncSchedulesToPiHub()
+            await store.syncCleanroomAccessCodeToPi()
             await store.syncDevicesFromPiHub()
         }
+    }
+
+    private func generateCleanroomQRImage(from text: String) -> UIImage? {
+        guard let data = text.data(using: .utf8),
+              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(data, forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let ctx = CIContext()
+        guard let cgImg = ctx.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImg)
     }
     
     private func scanForHubs() {
@@ -7144,55 +7676,76 @@ struct PiLabHubSettingsSheet: View {
         testResult = nil
         Task {
             let targetIp = hubIP.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tsIp = hubTailscaleIP.trimmingCharacters(in: .whitespacesAndNewlines)
             let targetPort = Int(hubPort.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 8088
             
-            for ep in ["status", "devices"] {
-                guard let url = URL(string: "http://\(targetIp):\(targetPort)/\(ep)") else { continue }
-                var req = URLRequest(url: url)
-                req.timeoutInterval = 2.5
-                do {
-                    let (data, resp) = try await URLSession.shared.data(for: req)
-                    if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
-                        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                        let deviceList = json["devices"] as? [Any]
-                        let deviceDict = json["devices"] as? [String: Any]
-                        let deviceCount = deviceList?.count ?? deviceDict?.count ?? 0
-                        let hubName = json["hub"] as? String ?? (deviceCount > 0 ? "MycoLabs LAN Bridge (\(deviceCount) stekkers)" : "Pi Hub")
-                        var parsedLabel: String? = nil
-                        var parsedTotal: Double? = nil
-                        var parsedFree: Double? = nil
-                        var storageStr = ""
-                        if let storage = json["storage"] as? [String: Any],
-                           let mounted = storage["mounted"] as? Bool, mounted,
-                           let freeGb = storage["free_gb"] as? Double,
-                           let totalGb = storage["total_gb"] as? Double {
-                            let label = storage["label"] as? String ?? "Pi-Storage"
-                            parsedLabel = label
-                            parsedTotal = totalGb
-                            parsedFree = freeGb
-                            storageStr = " • 💾 \(label): \(String(format: "%.1f", freeGb)) GB vrij"
+            var testIPs: [(ip: String, label: String)] = []
+            if !targetIp.isEmpty { testIPs.append((targetIp, store.t(nl: "Lokaal", en: "Local"))) }
+            if !tsIp.isEmpty { testIPs.append((tsIp, "Tailscale")) }
+            if testIPs.isEmpty { testIPs.append(("pi-lab.local", "ZeroConf")) }
+            
+            var successfulRoutes: [String] = []
+            var lastHubName: String = "Pi Hub"
+            var storageStr: String = ""
+            var parsedLabel: String? = nil
+            var parsedTotal: Double? = nil
+            var parsedFree: Double? = nil
+            
+            for item in testIPs {
+                for ep in ["status", "devices"] {
+                    guard let url = URL(string: "http://\(item.ip):\(targetPort)/\(ep)") else { continue }
+                    var req = URLRequest(url: url)
+                    req.timeoutInterval = 2.0
+                    do {
+                        let (data, resp) = try await URLSession.shared.data(for: req)
+                        if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                            successfulRoutes.append("\(item.label) (\(item.ip))")
+                            await MainActor.run {
+                                self.store.recordHubEndpointSuccess(ip: item.ip)
+                            }
+                            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                            let deviceList = json["devices"] as? [Any]
+                            let deviceDict = json["devices"] as? [String: Any]
+                            let deviceCount = deviceList?.count ?? deviceDict?.count ?? 0
+                            lastHubName = json["hub"] as? String ?? (deviceCount > 0 ? store.t(nl: "MycoLabs LAN Bridge (\(deviceCount) stekkers)", en: "MycoLabs LAN Bridge (\(deviceCount) plugs)") : "Pi Hub")
+                            if let storage = json["storage"] as? [String: Any],
+                               let mounted = storage["mounted"] as? Bool, mounted,
+                               let freeGb = storage["free_gb"] as? Double,
+                               let totalGb = storage["total_gb"] as? Double {
+                                let label = storage["label"] as? String ?? "Pi-Storage"
+                                parsedLabel = label
+                                parsedTotal = totalGb
+                                parsedFree = freeGb
+                                storageStr = store.t(nl: " • 💾 \(label): \(String(format: "%.1f", freeGb)) GB vrij", en: " • 💾 \(label): \(String(format: "%.1f", freeGb)) GB free")
+                            }
+                            break
                         }
-                        await MainActor.run {
-                            self.isTesting = false
-                            self.isSuccess = true
-                            self.hubStorageLabel = parsedLabel
-                            self.hubStorageTotalGb = parsedTotal
-                            self.hubStorageFreeGb = parsedFree
-                            self.testResult = "✅ Verbinding 100% OK! (\(hubName) online\(storageStr))"
-                            self.store.piHubStatusOnline = true
-                        }
-                        return
+                    } catch {
+                        // probe next
                     }
-                } catch {
-                    // Try next endpoint
                 }
             }
             
             await MainActor.run {
                 self.isTesting = false
-                self.isSuccess = false
-                self.testResult = "❌ Geen verbinding met Pi Hub (\(targetIp):\(targetPort))"
-                self.store.piHubStatusOnline = false
+                if !successfulRoutes.isEmpty {
+                    self.isSuccess = true
+                    self.hubStorageLabel = parsedLabel
+                    self.hubStorageTotalGb = parsedTotal
+                    self.hubStorageFreeGb = parsedFree
+                    self.testResult = store.t(
+                        nl: "✅ Verbinding 100% OK via \(successfulRoutes.joined(separator: " & "))! (\(lastHubName)\(storageStr))",
+                        en: "✅ Connection 100% OK via \(successfulRoutes.joined(separator: " & "))! (\(lastHubName)\(storageStr))"
+                    )
+                    self.store.piHubStatusOnline = true
+                } else {
+                    self.isSuccess = false
+                    self.testResult = store.t(
+                        nl: "❌ Geen verbinding via Lokaal (\(targetIp.isEmpty ? "leeg" : targetIp)) of Tailscale (\(tsIp.isEmpty ? "niet ingesteld" : tsIp))",
+                        en: "❌ No connection via Local (\(targetIp.isEmpty ? "empty" : targetIp)) or Tailscale (\(tsIp.isEmpty ? "not set" : tsIp))"
+                    )
+                    self.store.piHubStatusOnline = false
+                }
             }
         }
     }

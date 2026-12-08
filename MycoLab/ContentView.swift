@@ -101,6 +101,8 @@ struct InfoTipButton: View {
     @ObservedObject private var syncManager = MycoSyncManager.shared
     @ObservedObject private var liveKitManager = LiveKitStreamManager.shared
     @ObservedObject private var alertManager = MycoLabAlertManager.shared
+    @ObservedObject private var nfcManager = MycoNFCManager.shared
+    @ObservedObject private var meshCoordinator = MycoMeshAIComputeCoordinator.shared
     @AppStorage("mycolab_is_dedicated_camera_device") private var isDedicatedCameraDevice: Bool = false
     @State private var showRemoteMonitorFromPiP: Bool = false
     @State private var selectedTab: Int = {
@@ -288,7 +290,7 @@ struct InfoTipButton: View {
                 QRLabelStudioView(
                     labels: [(
                         title: store.displayTitle(name: culture.strainName, sku: culture.skuCode),
-                        subtitle: "\(culture.cultureType) • \(culture.generation)",
+                        subtitle: "\(store.localizeCultureType(culture.cultureType)) • \(culture.generation)",
                         date: culture.dateCreated.formatted(date: .numeric, time: .omitted),
                         qr: culture.qrCodeID
                     )]
@@ -304,11 +306,24 @@ struct InfoTipButton: View {
             set: { scannedDossierText = $0?.text }
         )) { wrapper in
             ScannedDossierSheetView(rawText: wrapper.text)
+                .environmentObject(store)
         }
-        .alert("QR-Code Niet Gevonden", isPresented: $scanErrorAlert) {
+        .sheet(isPresented: $nfcManager.showBadgeModal) {
+            MycoLabBadgeHUDSheet()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $nfcManager.showProgrammerModal) {
+            MycoNFCProgrammerSheet()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $meshCoordinator.showClusterHUD) {
+            MycoMeshClusterHUDView()
+                .environmentObject(store)
+        }
+        .alert(store.t(nl: "QR-Code Niet Gevonden", en: "QR Code Not Found"), isPresented: $scanErrorAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Deze QR-code staat nog niet in je MycoLabs database.")
+            Text(store.t(nl: "Deze QR-code staat nog niet in je MycoLabs database.", en: "This QR code is not yet in your MycoLabs database."))
         }
         .fullScreenCover(isPresented: Binding(
             get: { showOnboarding && (!store.db.biometricLock || store.isUnlocked) && !isDedicatedCameraDevice },
@@ -560,18 +575,19 @@ struct InfoTipButton: View {
         .buttonStyle(.plain)
     }
     
-    private var mainTabContent: AnyView {
+    @ViewBuilder
+    private var mainTabContent: some View {
         switch selectedTab {
         case 0:
-            return AnyView(ModernDashboardTabView().environmentObject(store))
+            ModernDashboardTabView().environmentObject(store)
         case 1:
-            return AnyView(ModernGeneticsLabTabView().environmentObject(store))
+            ModernGeneticsLabTabView().environmentObject(store)
         case 2:
-            return AnyView(ModernStashAndStockTabView().environmentObject(store))
+            ModernStashAndStockTabView().environmentObject(store)
         case 3:
-            return AnyView(ModernToolsAndPresetsTabView().environmentObject(store))
+            ModernToolsAndPresetsTabView().environmentObject(store)
         default:
-            return AnyView(ModernDashboardTabView().environmentObject(store))
+            ModernDashboardTabView().environmentObject(store)
         }
     }
     
@@ -792,7 +808,7 @@ struct InfoTipButton: View {
             return
         }
         
-        if clean.contains("MYCOLAB") || clean.contains("PROCES") || clean.contains("VERIFICATIE") || clean.contains("TRACEERBAARHEID") || clean.contains("Herkomst") {
+        if clean.contains("MYCOLAB") || clean.contains("PROCES") || clean.contains("PROCESS") || clean.contains("VERIFICATIE") || clean.contains("VERIFICATION") || clean.contains("LINEAGE") || clean.contains("TRACEERBAARHEID") || clean.contains("TRACEABILITY") || clean.contains("Herkomst") {
             scannedDossierText = clean
             return
         }
@@ -879,7 +895,7 @@ private struct FloatingCameraPiPView: View {
                 Spacer()
                 HStack {
                     if let hum = store.latestSensorHumidityPct {
-                        Text("\(Int(hum))% RV")
+                        Text(store.t(nl: "\(Int(hum))% RV", en: "\(Int(hum))% RH"))
                             .font(.system(size: 9, weight: .heavy, design: .monospaced))
                             .foregroundColor(.cyan)
                     }
@@ -911,3 +927,4 @@ private struct FloatingCameraPiPView: View {
         }
     }
 }
+

@@ -361,6 +361,7 @@ enum MycoTheme {
     static var card: Color { activeCustomTheme?.card ?? currentTheme.card }
     static var border: Color { activeCustomTheme?.border ?? currentTheme.border }
     static var blue: Color { activeCustomTheme?.blue ?? currentTheme.blue }
+    static var accent: Color { blue }
     static var green: Color { activeCustomTheme?.green ?? currentTheme.green }
     static var amber: Color { currentTheme.amber }
     static var red: Color { currentTheme.red }
@@ -438,6 +439,20 @@ enum GrowPhase: String, CaseIterable, Codable {
     
     func localized(isEnglish: Bool) -> String {
         rawValue
+    }
+
+    func localizedTitle(isEnglish: Bool) -> String {
+        if isEnglish { return rawValue }
+        switch self {
+        case .liquidCulture: return "Liquid Culture"
+        case .agar: return "Agar"
+        case .spawn: return "Graanbroed"
+        case .bulk: return "Bulk / Kolonisatie"
+        case .fruiting: return "Vruchtfase"
+        case .flushing: return "Flushing / Oogst"
+        case .archived: return "Gearchiveerd"
+        case .contaminated: return "Besmet"
+        }
     }
 }
 
@@ -815,9 +830,9 @@ struct PreparationRecipe: Identifiable, Codable, Hashable {
                 sterilizationNotes: "Bucket pasteurization: Add 3.5L boiling water, let cool 4 hours with sealed lid.",
                 preparationInstructions: "1. Place coco coir brick and vermiculite in a clean heat-resistant bucket.\n2. Add gypsum.\n3. Pour 3.5L boiling water over it.\n4. Seal immediately and insulate with towels for 2-4 hours to reach field capacity.",
                 ingredients: [
-                    RecipeIngredient(name: "Coco Coir (Coir brick 650g)", amountPerBatch: 650.0, unit: "gram (1 blok)"),
-                    RecipeIngredient(name: "Vermiculite (Coarse)", amountPerBatch: 200.0, unit: "gram (ca. 2.0L / ~8 koppen)"),
-                    RecipeIngredient(name: "Agricultural Gypsum (Calcium)", amountPerBatch: 100.0, unit: "gram (ca. 4 el)"),
+                    RecipeIngredient(name: "Coco Coir (Coir brick 650g)", amountPerBatch: 650.0, unit: "grams (1 block)"),
+                    RecipeIngredient(name: "Vermiculite (Coarse)", amountPerBatch: 200.0, unit: "grams (approx. 2.0L / ~8 cups)"),
+                    RecipeIngredient(name: "Agricultural Gypsum (Calcium)", amountPerBatch: 100.0, unit: "grams (approx. 4 tbsp)"),
                     RecipeIngredient(name: "Boiling Water", amountPerBatch: 3500.0, unit: "ml (3.5L)")
                 ]
             ),
@@ -954,6 +969,7 @@ struct GrowProject: Identifiable, Codable, Hashable {
     var lastModifiedAt: Date? = nil
     var recipeID: UUID? = nil
     var recipeName: String = ""
+    var shelfLocation: String = ""
     
     /// Always returns the colonization percentage as a number between 0.0 and 100.0
     var normalizedColonizationPercent: Double {
@@ -963,7 +979,7 @@ struct GrowProject: Identifiable, Codable, Hashable {
         return min(max(colonizationPercent, 0.0), 100.0)
     }
     
-    init(id: UUID = UUID(), strainID: UUID? = nil, strainName: String, skuCode: String, batchNumber: Int = 1, phase: GrowPhase = .spawn, colonizationPercent: Double = 0.0, containerName: String = "", substrateName: String = "", spawnToBulkRatio: String = "1:2", drySubstrateWeightGrams: Double = 0.0, sterilizationNotes: String = "", parentCultureID: UUID? = nil, parentCultureLabel: String = "", startDate: Date = Date(), latestTempC: Double? = nil, latestHumidityPct: Double? = nil, qrCodeID: String, isArchived: Bool = false, tags: [String] = [], lastBreakAndShakeDate: Date? = nil, lastModifiedAt: Date? = nil, recipeID: UUID? = nil, recipeName: String = "") {
+    init(id: UUID = UUID(), strainID: UUID? = nil, strainName: String, skuCode: String, batchNumber: Int = 1, phase: GrowPhase = .spawn, colonizationPercent: Double = 0.0, containerName: String = "", substrateName: String = "", spawnToBulkRatio: String = "1:2", drySubstrateWeightGrams: Double = 0.0, sterilizationNotes: String = "", parentCultureID: UUID? = nil, parentCultureLabel: String = "", startDate: Date = Date(), latestTempC: Double? = nil, latestHumidityPct: Double? = nil, qrCodeID: String, isArchived: Bool = false, tags: [String] = [], lastBreakAndShakeDate: Date? = nil, lastModifiedAt: Date? = nil, recipeID: UUID? = nil, recipeName: String = "", shelfLocation: String = "") {
         self.id = id
         self.strainID = strainID
         self.strainName = strainName
@@ -988,6 +1004,7 @@ struct GrowProject: Identifiable, Codable, Hashable {
         self.lastModifiedAt = lastModifiedAt
         self.recipeID = recipeID
         self.recipeName = recipeName
+        self.shelfLocation = shelfLocation
     }
     
     enum CodingKeys: String, CodingKey {
@@ -995,7 +1012,7 @@ struct GrowProject: Identifiable, Codable, Hashable {
         case containerName, substrateName, spawnToBulkRatio, drySubstrateWeightGrams
         case sterilizationNotes, parentCultureID, parentCultureLabel, startDate
         case latestTempC, latestHumidityPct, qrCodeID, isArchived
-        case tags, lastBreakAndShakeDate, lastModifiedAt, recipeID, recipeName
+        case tags, lastBreakAndShakeDate, lastModifiedAt, recipeID, recipeName, shelfLocation
     }
     
     init(from decoder: Decoder) throws {
@@ -1024,6 +1041,7 @@ struct GrowProject: Identifiable, Codable, Hashable {
         self.lastModifiedAt = try container.decodeIfPresent(Date.self, forKey: .lastModifiedAt)
         self.recipeID = try container.decodeIfPresent(UUID.self, forKey: .recipeID)
         self.recipeName = try container.decodeIfPresent(String.self, forKey: .recipeName) ?? ""
+        self.shelfLocation = try container.decodeIfPresent(String.self, forKey: .shelfLocation) ?? ""
     }
 }
 
@@ -1878,10 +1896,17 @@ struct GrowEnvironmentConfig: Codable, Hashable {
     #endif
 
     var piHubIP: String? = defaultPiHubHost { didSet { lastModifiedAt = Date() } }
+    var piHubTailscaleIP: String? = "" { didSet { lastModifiedAt = Date() } }
     var piHubPort: Int? = 8088 { didSet { lastModifiedAt = Date() } }
     var piHubAutonomousActive: Bool? = true { didSet { lastModifiedAt = Date() } }
     var lastPiHubSyncTime: Date? = nil
     var piHubSyncStatusMessage: String? = ""
+    var cleanroomAccessCode: String? = nil { didSet { lastModifiedAt = Date() } }
+    var cleanroomAccessCodeUpdatedAt: Date? = nil { didSet { lastModifiedAt = Date() } }
+
+    var effectiveCleanroomAccessCode: String {
+        (cleanroomAccessCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     
     var effectivePiHubIP: String {
         let ip = (piHubIP ?? Self.defaultPiHubHost).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1889,6 +1914,10 @@ struct GrowEnvironmentConfig: Codable, Hashable {
             return Self.defaultPiHubHost
         }
         return ip
+    }
+    
+    var effectivePiHubTailscaleIP: String {
+        (piHubTailscaleIP ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     
     var effectivePiHubPort: Int {
@@ -1941,6 +1970,7 @@ struct GrowEnvironmentConfig: Codable, Hashable {
         if incoming.faeDurationMinutes > 0 { self.faeDurationMinutes = incoming.faeDurationMinutes }
         if incoming.lightHoursPerDay > 0 { self.lightHoursPerDay = incoming.lightHoursPerDay }
                 if let ip = incoming.piHubIP, !ip.isEmpty { self.piHubIP = ip }
+        if let ts = incoming.piHubTailscaleIP { self.piHubTailscaleIP = ts }
         if let port = incoming.piHubPort, port > 0 { self.piHubPort = port }
         if let autoActive = incoming.piHubAutonomousActive { self.piHubAutonomousActive = autoActive }
         if let syncTime = incoming.lastPiHubSyncTime { self.lastPiHubSyncTime = syncTime }
@@ -1983,6 +2013,15 @@ struct GrowEnvironmentConfig: Codable, Hashable {
         if incoming.preFaeHumidifierLockoutMinutes >= 0 { self.preFaeHumidifierLockoutMinutes = incoming.preFaeHumidifierLockoutMinutes }
         if incoming.postFaeRecoveryDurationSeconds >= 0 { self.postFaeRecoveryDurationSeconds = incoming.postFaeRecoveryDurationSeconds }
         if let sef = incoming.scheduleEffectiveFrom { self.scheduleEffectiveFrom = sef }
+        let incCode = (incoming.cleanroomAccessCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !incCode.isEmpty {
+            let incDate = incoming.cleanroomAccessCodeUpdatedAt ?? incoming.lastModifiedAt ?? .distantPast
+            let curDate = self.cleanroomAccessCodeUpdatedAt ?? .distantPast
+            if self.effectiveCleanroomAccessCode.isEmpty || incDate >= curDate {
+                self.cleanroomAccessCode = incCode
+                self.cleanroomAccessCodeUpdatedAt = incDate
+            }
+        }
         self.lastModifiedAt = incoming.lastModifiedAt
     }
 
@@ -2415,7 +2454,7 @@ struct AppDatabase: Codable {
         self.customQRCodes = try container.decodeIfPresent([SavedQRCodeItem].self, forKey: .customQRCodes) ?? []
         self.deletedItemIDs = try container.decodeIfPresent([UUID].self, forKey: .deletedItemIDs) ?? []
         self.deletedTuyaDeviceIDs = try container.decodeIfPresent([String].self, forKey: .deletedTuyaDeviceIDs) ?? []
-        self.userExperienceLevel = try container.decodeIfPresent(String.self, forKey: .userExperienceLevel) ?? "Niet ingesteld"
+        self.userExperienceLevel = try container.decodeIfPresent(String.self, forKey: .userExperienceLevel) ?? "Not set"
         self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         self.isDemoMode = try container.decodeIfPresent(Bool.self, forKey: .isDemoMode) ?? false
         self.useModernInterface = try container.decodeIfPresent(Bool.self, forKey: .useModernInterface) ?? true

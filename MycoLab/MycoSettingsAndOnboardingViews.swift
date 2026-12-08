@@ -310,9 +310,9 @@ struct AppleLoginSheetView: View {
                     if success {
                         let profile = AppleUserProfile(
                             userIdentifier: "apple_id_\(UUID().uuidString.prefix(8))",
-                            givenName: "Mycoloog",
+                            givenName: store.t(nl: "Mycoloog", en: "Mycologist"),
                             familyName: "(Apple ID)",
-                            email: "Geverifieerd via Face ID",
+                            email: store.t(nl: "Geverifieerd via Face ID", en: "Verified via Face ID"),
                             loginDate: Date()
                         )
                         self.store.saveAppleUser(profile)
@@ -327,9 +327,9 @@ struct AppleLoginSheetView: View {
             // Direct password / local login
             let profile = AppleUserProfile(
                 userIdentifier: "apple_id_\(UUID().uuidString.prefix(8))",
-                givenName: "Mycoloog",
+                givenName: store.t(nl: "Mycoloog", en: "Mycologist"),
                 familyName: "(Apple ID)",
-                email: "Lokaal Geverifieerd",
+                email: store.t(nl: "Lokaal Geverifieerd", en: "Locally Verified"),
                 loginDate: Date()
             )
             self.store.saveAppleUser(profile)
@@ -595,49 +595,12 @@ struct SettingsSheetView: View {
     @State private var apiTestSuccessMessage = ""
     @State private var showBackupSuccess = false
     @State private var backupSuccessMessage = ""
+    @State private var showSmartEnvironmentHub = false
+    @State private var showUserTestingAgent = false
     
     var body: some View {
         NavigationStack {
             Form {
-                // MARK: - 1 Centrale Hub voor Alle AI & Automatisering
-                Section(header: Text(store.t(nl: "AI & Intelligente Automatisering", en: "AI & Intelligent Automation"))) {
-                    NavigationLink {
-                        MycoAIAutomationCommandCenterView()
-                            .environmentObject(store)
-                    } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(LinearGradient(colors: [Color.purple, Color.cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 32, height: 32)
-                                Image(systemName: "sparkles")
-                                    .foregroundColor(.white)
-                                    .font(.subheadline.bold())
-                            }
-                            
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(store.t(nl: "Centrale AI Hub & Regels", en: "Central AI Hub & Rules"))
-                                        .font(.subheadline.bold())
-                                        .foregroundColor(.white)
-                                    Text("4 STAPPEN")
-                                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                                        .foregroundColor(.black)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(Color.cyan)
-                                        .cornerRadius(3)
-                                }
-                                Text(store.t(nl: "Spraak AI, Vision Hygrometer, Autopilot & Pre-FAE Buffer", en: "Voice AI, Vision Hygrometer, Autopilot & Pre-FAE Buffer"))
-                                    .font(.caption2)
-                                    .foregroundColor(MycoTheme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-                
                 unifiedSyncSection
                 
                 // MARK: - Vormgeving & Thema's (Submenu)
@@ -843,10 +806,9 @@ struct SettingsSheetView: View {
                 }
                 
                 // MARK: - Smart Lab & Automatisering (Centraal Beheer)
-                Section(header: Text(store.t(nl: "Smart Lab & Automatisering", en: "Smart Lab & Automation"))) {
-                    NavigationLink {
-                        SmartEnvironmentHubView()
-                            .environmentObject(store)
+                Section(header: Text(store.t(nl: "Smart Lab & Klimaat", en: "Smart Lab & Climate"))) {
+                    Button {
+                        showSmartEnvironmentHub = true
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "bolt.shield.fill")
@@ -861,6 +823,33 @@ struct SettingsSheetView: View {
                                     : "\(store.db.smartDevices.count) \(store.t(nl: "stekkers gekoppeld • 24/7 Autopilot", en: "plugs paired • 24/7 Autopilot"))")
                                     .font(.caption2)
                                     .foregroundColor(MycoTheme.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.bold())
+                                .foregroundColor(MycoTheme.textSecondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    NavigationLink {
+                        AdvancedClimateAndLabSettingsSubmenuView()
+                            .environmentObject(store)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sun.and.horizon.fill")
+                                .foregroundColor(Color.orange)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.t(nl: "Klimaat, Dag/Nacht & FAE Drempels", en: "Climate, Day/Night & FAE Thresholds"))
+                                    .font(.subheadline.bold())
+                                    .foregroundColor(.white)
+                                Text(store.t(
+                                    nl: "Dag/Nacht temperaturen, RV doelen & ventilatie intervallen",
+                                    en: "Day/Night temperatures, RH targets & ventilation intervals"
+                                ))
+                                .font(.caption2)
+                                .foregroundColor(MycoTheme.textSecondary)
                             }
                             Spacer()
                         }
@@ -888,33 +877,9 @@ struct SettingsSheetView: View {
                         .padding(.vertical, 4)
                     }
                 }
-
-                // MARK: - Presets & Laboratorium (Submenus)
-                Section(header: Text(store.t(nl: "Presets & Laboratorium", en: "Presets & Laboratory"))) {
-                    NavigationLink {
-                        UserPresetsSubmenuView()
-                            .environmentObject(store)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "shippingbox.fill")
-                                .foregroundColor(MycoTheme.blue)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(store.t(nl: "Kweek- & Container Presets", en: "Grow & Container Presets"))
-                                    .font(.subheadline.bold())
-                                    .foregroundColor(.white)
-                                Text("\(store.db.presets.count) \(store.t(nl: "presets", en: "presets"))")
-                                    .font(.caption2)
-                                    .foregroundColor(MycoTheme.textSecondary)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
                 
-                // MARK: - Gegevensbeheer & Hub Modus (Submenus)
-                Section(header: Text(store.t(nl: "Gegevensbeheer & Hub Modus", en: "Data Management & Hub Mode"))) {
+                // MARK: - Gegevensbeheer & Geavanceerd
+                Section(header: Text(store.t(nl: "Gegevensbeheer & Geavanceerd", en: "Data Management & Advanced"))) {
                     NavigationLink {
                         BackupAndDataSubmenuView()
                             .environmentObject(store)
@@ -958,12 +923,55 @@ struct SettingsSheetView: View {
                             .padding(.vertical, 4)
                         }
                     }
+
+                    Button {
+                        showUserTestingAgent = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "checklist.checked")
+                                .foregroundColor(MycoTheme.green)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(store.t(nl: "AI Gebruikers Test Agent", en: "AI User Testing Agent"))
+                                        .font(.subheadline.bold())
+                                        .foregroundColor(.white)
+                                    Text("\(MycoUserTestingAgent.shared.overallScore)%")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(MycoTheme.green)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(MycoTheme.green.opacity(0.15))
+                                        .clipShape(Capsule())
+                                }
+                                Text(store.t(
+                                    nl: "Systeemdiagnose & 46 geautomatiseerde kweker-tests",
+                                    en: "System diagnostics & 46 automated grower tests"
+                                ))
+                                .font(.caption2)
+                                .foregroundColor(MycoTheme.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.bold())
+                                .foregroundColor(MycoTheme.textSecondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(MycoTheme.bg)
             .sheet(isPresented: $showAppleAuth) {
                 AppleLoginSheetView()
+                    .environmentObject(store)
+            }
+            .sheet(isPresented: $showSmartEnvironmentHub) {
+                SmartEnvironmentHubView()
+                    .environmentObject(store)
+            }
+            .sheet(isPresented: $showUserTestingAgent) {
+                MycoUserTestingAgentSheet(store: store)
                     .environmentObject(store)
             }
             .navigationTitle(store.t(nl: "Instellingen", en: "Settings"))
@@ -1473,7 +1481,7 @@ struct SettingsSheetView: View {
                 let hasTuya = !store.db.environmentConfig.tuyaApiKey.isEmpty
                 
                 HStack(spacing: 8) {
-                    Text("\(pCount) projecten • \(sCount) soorten • \(plugCount) stekkers")
+                    Text(store.t(nl: "\(pCount) projecten • \(sCount) soorten • \(plugCount) stekkers", en: "\(pCount) projects • \(sCount) strains • \(plugCount) plugs"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(MycoTheme.blue)
                     
@@ -2495,8 +2503,8 @@ struct AIOnboardingWizardView: View {
                             .multilineTextAlignment(.leading)
                             
                             HStack(spacing: 8) {
-                                Label("Eigen soorten invoeren", systemImage: "plus.circle.fill")
-                                Label("100% Blanco", systemImage: "checkmark.shield.fill")
+                                Label(store.t(nl: "Eigen soorten invoeren", en: "Enter own strains"), systemImage: "plus.circle.fill")
+                                Label(store.t(nl: "100% Blanco", en: "100% Blank"), systemImage: "checkmark.shield.fill")
                             }
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(selectedStartOption == 0 ? MycoTheme.green : MycoTheme.textSecondary.opacity(0.7))
@@ -2551,8 +2559,8 @@ struct AIOnboardingWizardView: View {
                             .multilineTextAlignment(.leading)
                             
                             HStack(spacing: 8) {
-                                Label("Voorbeeld data", systemImage: "sparkles")
-                                Label("Altijd wisbaar", systemImage: "trash")
+                                Label(store.t(nl: "Voorbeeld data", en: "Sample data"), systemImage: "sparkles")
+                                Label(store.t(nl: "Altijd wisbaar", en: "Clear anytime"), systemImage: "trash")
                             }
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(selectedStartOption == 1 ? Color(hex: "7D7AFF") : MycoTheme.textSecondary.opacity(0.7))
@@ -2896,7 +2904,7 @@ struct AIOnboardingWizardView: View {
                                 .font(.headline.bold())
                                 .foregroundColor(.white)
                             Spacer()
-                            Text(userSelectedLevelIndex == 3 ? "PRO" : "NIVEAU \(userSelectedLevelIndex + 1)")
+                            Text(userSelectedLevelIndex == 3 ? "PRO" : store.t(nl: "NIVEAU \(userSelectedLevelIndex + 1)", en: "LEVEL \(userSelectedLevelIndex + 1)"))
                                 .font(.system(size: 11, weight: .heavy))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -2923,7 +2931,7 @@ struct AIOnboardingWizardView: View {
                         .font(.caption.bold())
                         .foregroundColor(MycoTheme.amber)
                         
-                        Picker("Niveau", selection: $userSelectedLevelIndex) {
+                        Picker(store.t(nl: "Niveau", en: "Level"), selection: $userSelectedLevelIndex) {
                             Text(store.t(nl: "🌱 Beginner", en: "🌱 Beginner")).tag(0)
                             Text(store.t(nl: "🍄 Hobby", en: "🍄 Hobby")).tag(1)
                             Text(store.t(nl: "🧫 Specialist", en: "🧫 Specialist")).tag(2)
@@ -3193,7 +3201,7 @@ struct AIOnboardingWizardView: View {
                         nl: "🍓 Hub '\(host)' succesvol gekoppeld!",
                         en: "🍓 Hub '\(host)' paired successfully!"
                     )
-                    MycoSyncManager.shared.triggerToast(message: "🍓 Hub '\(host)' gekoppeld")
+                    MycoSyncManager.shared.triggerToast(message: store.t(nl: "🍓 Hub '\(host)' gekoppeld", en: "🍓 Hub '\(host)' paired"))
                 } else {
                     self.isConnectedToHub = false
                     self.hubScanMessage = self.store.t(
@@ -3219,7 +3227,7 @@ struct AIOnboardingWizardView: View {
                         store.saveImmediately()
                         self.isConnectedToHub = true
                         self.hubScanMessage = store.t(nl: "🍓 Hub '\(host)' gekoppeld via QR!", en: "🍓 Hub '\(host)' paired via QR!")
-                        MycoSyncManager.shared.triggerToast(message: "🍓 Hub '\(host)' gekoppeld")
+                        MycoSyncManager.shared.triggerToast(message: self.store.t(nl: "🍓 Hub '\(host)' gekoppeld", en: "🍓 Hub '\(host)' paired"))
                         return
                     }
                 } else if let host = url.host {

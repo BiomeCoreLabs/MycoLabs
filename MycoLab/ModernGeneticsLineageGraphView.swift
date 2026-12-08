@@ -23,18 +23,18 @@ enum LineageStage: Int, CaseIterable, Identifiable {
     func title(isEnglish: Bool) -> String {
         switch self {
         case .origin: return isEnglish ? "1. Spores & Origin" : "1. Sporen & Oorsprong"
-        case .agar: return isEnglish ? "2. Agar Isolaties" : "2. Agar Isolaties"
-        case .liquidCulture: return isEnglish ? "3. Master LC & Broed" : "3. Master LC & Broed"
-        case .subcultures: return isEnglish ? "4. Doorgeënte Lijnen" : "4. Doorgeënte Lijnen"
-        case .batches: return isEnglish ? "5. Kweek Batches" : "5. Kweek Batches"
+        case .agar: return isEnglish ? "2. Agar Isolations" : "2. Agar Isolaties"
+        case .liquidCulture: return isEnglish ? "3. Master LC & Spawn" : "3. Master LC & Broed"
+        case .subcultures: return isEnglish ? "4. Subculture Lines" : "4. Doorgeënte Lijnen"
+        case .batches: return isEnglish ? "5. Grow Batches" : "5. Kweek Batches"
         }
     }
     
     func subtitle(isEnglish: Bool) -> String {
         switch self {
-        case .origin: return "Generatie G0"
-        case .agar: return "Generatie G1 - G2"
-        case .liquidCulture: return "Generatie G2 - G3"
+        case .origin: return isEnglish ? "Generation G0" : "Generatie G0"
+        case .agar: return isEnglish ? "Generation G1 - G2" : "Generatie G1 - G2"
+        case .liquidCulture: return isEnglish ? "Generation G2 - G3" : "Generatie G2 - G3"
         case .subcultures: return isEnglish ? "Gen G4+ (Senescence Alert)" : "Gen G4+ (Let op)"
         case .batches: return isEnglish ? "Spawn & Fruiting Tubs" : "Broed & Vruchtvorming"
         }
@@ -177,7 +177,7 @@ struct ModernGeneticsLineageGraphView: View {
                                 }
                             } label: {
                                 HStack {
-                                    Text(strain)
+                                    Text(strain == "Alle Soorten" ? store.t(nl: "Alle Soorten", en: "All Strains") : strain)
                                     if selectedStrainFilter == strain {
                                         Image(systemName: "checkmark")
                                     }
@@ -186,7 +186,7 @@ struct ModernGeneticsLineageGraphView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(selectedStrainFilter)
+                            Text(selectedStrainFilter == "Alle Soorten" ? store.t(nl: "Alle Soorten", en: "All Strains") : selectedStrainFilter)
                                 .font(.system(size: 11, weight: .bold))
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9))
@@ -351,18 +351,31 @@ struct ModernGeneticsLineageGraphView: View {
         .sheet(item: $labelItemToPrint) { cult in
             NavigationStack {
                 let formattedDate = cult.dateCreated.formatted(date: .numeric, time: .omitted)
-                let richQR = """
+                let localizedType = store.localizeCultureType(cult.cultureType)
+                let localizedStatus = store.localizeCultureStatus(cult.status)
+                let richQR = store.t(
+                    nl: """
 🍄 MycoLabs Moedercultuur
 Soort: \(store.displayTitle(name: cult.strainName, sku: cult.skuCode))
-Type: \(cult.cultureType)
+Type: \(localizedType)
 Generatie: \(cult.generation)
-Status: \(cult.status)
+Status: \(localizedStatus)
 Aangemaakt: \(formattedDate)
 ID: \(cult.qrCodeID.isEmpty ? cult.skuCode : cult.qrCodeID)
+""",
+                    en: """
+🍄 MycoLabs Mother Culture
+Strain: \(store.displayTitle(name: cult.strainName, sku: cult.skuCode))
+Type: \(localizedType)
+Generation: \(cult.generation)
+Status: \(localizedStatus)
+Created: \(formattedDate)
+ID: \(cult.qrCodeID.isEmpty ? cult.skuCode : cult.qrCodeID)
 """
+                )
                 QRLabelStudioView(labels: [(
                     title: store.displayTitle(name: cult.strainName, sku: cult.skuCode),
-                    subtitle: "\(cult.cultureType) • \(cult.generation)",
+                    subtitle: "\(localizedType) • \(cult.generation)",
                     date: formattedDate,
                     qr: richQR
                 )])
@@ -466,7 +479,7 @@ ID: \(cult.qrCodeID.isEmpty ? cult.skuCode : cult.qrCodeID)
                     .foregroundColor(.white)
                     .lineLimit(1)
                 
-                Text(cult.mediaName.isEmpty ? cult.cultureType : cult.mediaName)
+                Text(cult.mediaName.isEmpty ? store.localizeCultureType(cult.cultureType) : cult.mediaName)
                     .font(.system(size: 9))
                     .foregroundColor(MycoTheme.textSecondary)
                     .lineLimit(1)
@@ -581,11 +594,11 @@ struct CultureNodeInspectorSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(culture.strainName.isEmpty ? "Cultuur" : culture.strainName)
+                                Text(culture.strainName.isEmpty ? store.t(nl: "Cultuur", en: "Culture") : culture.strainName)
                                     .font(.system(size: 20, weight: .bold, design: .rounded))
                                     .foregroundColor(.white)
                                 
-                                Text("\(culture.cultureType) • \(culture.skuCode.isEmpty ? culture.qrCodeID : culture.skuCode)")
+                                Text("\(store.localizeCultureType(culture.cultureType)) • \(culture.skuCode.isEmpty ? culture.qrCodeID : culture.skuCode)")
                                     .font(.caption)
                                     .foregroundColor(MycoTheme.textSecondary)
                             }
@@ -609,7 +622,7 @@ struct CultureNodeInspectorSheet: View {
                                     .font(.caption)
                                     .foregroundColor(MycoTheme.textSecondary)
                             }
-                            Label(culture.status, systemImage: "waveform.path.ecg")
+                            Label(store.localizeCultureStatus(culture.status), systemImage: "waveform.path.ecg")
                                 .font(.caption)
                                 .foregroundColor(MycoTheme.green)
                         }
@@ -810,7 +823,7 @@ struct ProjectNodeInspectorSheet: View {
                             .cornerRadius(6)
                     }
                     
-                    Text("\(project.phase.localized(isEnglish: store.isEnglish)) • \(Int(project.colonizationPercent))% gekoloniseerd")
+                    Text("\(project.phase.localized(isEnglish: store.isEnglish)) • \(Int(project.colonizationPercent))% \(store.t(nl: "gekoloniseerd", en: "colonized"))")
                         .font(.caption)
                         .foregroundColor(MycoTheme.green)
                 }

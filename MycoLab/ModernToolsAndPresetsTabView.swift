@@ -33,6 +33,26 @@ struct StaticLabFlameBadge: View {
     }
 }
 
+enum ModernToolsSheet: Identifiable {
+    case settings
+    case smartEnvironmentHub
+    case spaceCalculator
+    case qrArchive
+    case createBatchFromCalc
+    case customTimer
+    
+    var id: String {
+        switch self {
+        case .settings: return "settings"
+        case .smartEnvironmentHub: return "smartEnvironmentHub"
+        case .spaceCalculator: return "spaceCalculator"
+        case .qrArchive: return "qrArchive"
+        case .createBatchFromCalc: return "createBatchFromCalc"
+        case .customTimer: return "customTimer"
+        }
+    }
+}
+
 struct ModernToolsAndPresetsTabView: View {
     @EnvironmentObject var store: MycoStore
     
@@ -40,28 +60,13 @@ struct ModernToolsAndPresetsTabView: View {
     @State private var activeCalculatorIndex: Int = 0
     
     // Hardware & Sheets
-    @State private var showSmartEnvironmentHub = false
-    @State private var showRemoteMonitor = false
-    @State private var showSpaceCalculator = false
-    @State private var showMaintenanceSheet = false
-    @State private var showCalculatorsSheet = false
-    @State private var showQRArchive = false
-    @State private var showOpticalHygrometerSheet = false
-    @State private var showZoneSetupSheet = false
-    @State private var showCleanroomVoiceSheet = false
-    @State private var showAdvancedClimateSettings = false
-    @State private var showPiHubVideoArchive = false
-    @State private var isSyncingToPi = false
-    @State private var showCreateBatchSheetFromCalc = false
-    @State private var showSettings = false
+    @State private var activeSheet: ModernToolsSheet? = nil
     @State private var editingPreset: UserPreset? = nil
     @State private var showAddPreparationRecipe = false
     @State private var editingPreparationRecipe: PreparationRecipe? = nil
     @State private var viewingPreparationRecipe: PreparationRecipe? = nil
     @State private var batchRecipeToStart: PreparationRecipe? = nil
     @State private var batchRecipeMultiplier: Int = 1
-    @State private var showUserTestingAgentSheet = false
-    @State private var showAICommandCenter = false
     @State private var savedRecipeBanner: String? = nil
     
     // Substrate & CVG Calculator State
@@ -102,7 +107,6 @@ struct ModernToolsAndPresetsTabView: View {
     // Timer State
     @State private var customTimerMinutesText = ""
     @State private var customTimerLabel = ""
-    @State private var showCustomTimerSheet = false
     
     private var activeSmartDevicesCount: Int {
         store.db.smartDevices.filter { $0.autoControlEnabled }.count
@@ -120,23 +124,23 @@ struct ModernToolsAndPresetsTabView: View {
                     // MARK: - 1. Serene Hub Header
                     HStack(alignment: .center) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(store.db.stealthMode ? "LabOS Suite" : store.t(nl: "Lab Hub & Presets", en: "Lab Hub & Presets"))
+                            Text(store.db.stealthMode ? "LabOS Suite" : store.t(nl: "Lab Tools & Recepten", en: "Lab Tools & Recipes"))
                                 .font(.system(size: 22, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             
                             HStack(spacing: 8) {
                                 HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(activeSmartDevicesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
-                                        .frame(width: 6, height: 6)
-                                    Text(store.t(nl: "\(activeSmartDevicesCount) apparaten", en: "\(activeSmartDevicesCount) devices"))
+                                    Image(systemName: "timer")
+                                        .font(.system(size: 10))
+                                    Text(store.t(nl: "\(store.db.timers.count) actieve timers", en: "\(store.db.timers.count) active timers"))
                                 }
                                 Text("•")
                                     .foregroundColor(MycoTheme.textSecondary)
                                 HStack(spacing: 4) {
-                                    Image(systemName: "timer")
-                                        .font(.system(size: 10))
-                                    Text(store.t(nl: "\(store.db.timers.count) actieve timers", en: "\(store.db.timers.count) active timers"))
+                                    Circle()
+                                        .fill(activeSmartDevicesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
+                                        .frame(width: 6, height: 6)
+                                    Text(store.t(nl: "\(activeSmartDevicesCount) apparaten", en: "\(activeSmartDevicesCount) devices"))
                                 }
                             }
                             .font(.system(size: 11, weight: .medium))
@@ -170,14 +174,11 @@ struct ModernToolsAndPresetsTabView: View {
                     
                     // MARK: - 3. Tab Contents
                     if selectedTabSection == 0 {
-                        // 1. Lab Apparaten & Hardware (Physical Devices)
-                        labDevicesBentoGrid
-                        
-                        // 2. Cleanroom AI & Geavanceerde Systeem Hub (CENTRALE MATRIX)
-                        cleanroomAIAndAdvancedSystemCentralCard
-                        
-                        // Living Sterilization & Lab Timers
+                        // Dagelijkse Timers eerst (Autoclaaf / Snelkookpan / Pasteuriseren)
                         livingSterilizationTimersCard
+                        
+                        // 1 Centrale ingang naar Hardware, Klimaat, Camera, Voice & NFC
+                        smartLabHubSummaryCard
                         
                         // QR Code Studio & Print Launcher
                         qrStudioLauncherCard
@@ -188,7 +189,7 @@ struct ModernToolsAndPresetsTabView: View {
                         // Bereidingsrecepten & Ingrediënten Manager
                         modernPreparationRecipesCard
                         
-                        // Presets & Hardwaresetups
+                        // Presets & Hardwaresetups (samengevoegd met Recepten)
                         modernPresetsManagerCard
                     }
                     
@@ -201,24 +202,14 @@ struct ModernToolsAndPresetsTabView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 12) {
-                        Button {
-                            showCleanroomVoiceSheet = true
-                        } label: {
-                            Image(systemName: "waveform.and.mic")
-                                .font(.system(size: 16))
-                                .foregroundColor(Color.cyan)
-                        }
-                        .accessibilityLabel("Cleanroom Voice Assistant")
-                        
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(.white)
-                        }
+                    Button {
+                        activeSheet = .settings
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 18))
+                            .foregroundColor(.white)
                     }
+                    .accessibilityLabel(store.t(nl: "Instellingen", en: "Settings"))
                 }
             }
             .sheet(item: $editingPreset) { p in
@@ -256,148 +247,77 @@ struct ModernToolsAndPresetsTabView: View {
                     .environmentObject(store)
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsSheetView()
-                    .environmentObject(store)
+            .sheet(item: $activeSheet) { sheet in
+                sheetContent(for: sheet)
             }
-            .sheet(isPresented: $showSmartEnvironmentHub) {
-                SmartEnvironmentHubView().environmentObject(store)
+        }
+    }
+    
+    @ViewBuilder
+    private func sheetContent(for sheet: ModernToolsSheet) -> some View {
+        switch sheet {
+        case .settings:
+            SettingsSheetView()
+                .environmentObject(store)
+        case .smartEnvironmentHub:
+            SmartEnvironmentHubView().environmentObject(store)
+        case .spaceCalculator:
+            GrowSpaceSizeAndAIClimateView().environmentObject(store)
+        case .qrArchive:
+            QRCodeArchiveView().environmentObject(store)
+        case .createBatchFromCalc:
+            NavigationStack {
+                CreateBatchSheetView(
+                    initialSubstrateName: "CVG Substraat (1:2)",
+                    initialDryWeight: "\(Int(coirGrams))"
+                )
+                .environmentObject(store)
             }
-            .sheet(isPresented: $showRemoteMonitor) {
-                RemoteLabMonitorView().environmentObject(store)
-            }
-            .sheet(isPresented: $showSpaceCalculator) {
-                GrowSpaceSizeAndAIClimateView().environmentObject(store)
-            }
-            .sheet(isPresented: $showMaintenanceSheet) {
-                MaintenanceModeSheet().environmentObject(store)
-            }
-            .sheet(isPresented: $showAdvancedClimateSettings) {
-                NavigationStack {
-                    AdvancedClimateAndLabSettingsSubmenuView()
-                        .environmentObject(store)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(store.t(nl: "Gereed", en: "Done")) {
-                                    showAdvancedClimateSettings = false
-                                }
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(MycoTheme.blue)
-                            }
-                        }
-                }
-            }
-            .sheet(isPresented: $showPiHubVideoArchive) {
-                TimelapseGallerySheet(initialTab: .piHubArchive)
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showUserTestingAgentSheet) {
-                MycoUserTestingAgentSheet(store: store)
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showAICommandCenter) {
-                NavigationStack {
-                    MycoAIAutomationCommandCenterView()
-                        .environmentObject(store)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(store.t(nl: "Sluiten", en: "Close")) {
-                                    showAICommandCenter = false
-                                }
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(Color.cyan)
-                            }
-                        }
-                }
-            }
-            .sheet(isPresented: $showCalculatorsSheet) {
-                NavigationStack {
-                    ScrollView {
-                        calculatorsSuiteSection
-                            .padding(16)
-                    }
-                    .background(MycoTheme.bg.ignoresSafeArea())
-                    .navigationTitle(store.t(nl: "Myco Calculators", en: "Myco Calculators"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button(store.t(nl: "Gereed", en: "Done")) {
-                                showCalculatorsSheet = false
-                            }
-                            .foregroundColor(MycoTheme.blue)
-                            .font(.system(size: 15, weight: .bold))
+        case .customTimer:
+            NavigationStack {
+                Form {
+                    Section(
+                        header: Text(store.t(nl: "Aangepaste Timer Instellen", en: "Set Custom Timer")),
+                        footer: Text(store.t(
+                            nl: "Geen vaste presets vooraf: vul zelf de gewenste timer-naam en minuten in.",
+                            en: "No forced presets: enter your own custom timer name and minutes."
+                        ))
+                    ) {
+                        TextField(store.t(nl: "Naam van de timer (bv. Snelkookpan)", en: "Timer Name (e.g. Pressure Cooker)"), text: $customTimerLabel)
+                        HStack {
+                            Text(store.t(nl: "Duur (minuten):", en: "Duration (minutes):"))
+                            Spacer()
+                            TextField(store.t(nl: "bijv. 90", en: "e.g. 90"), text: $customTimerMinutesText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 80)
                         }
                     }
-                }
-                .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showQRArchive) {
-                QRCodeArchiveView().environmentObject(store)
-            }
-            .sheet(isPresented: $showOpticalHygrometerSheet) {
-                MycoOpticalHygrometerView().environmentObject(store)
-            }
-            .sheet(isPresented: $showZoneSetupSheet) {
-                OpticalMeterSetupSheet().environmentObject(store)
-            }
-            .sheet(isPresented: $showCleanroomVoiceSheet) {
-                CleanroomVoiceConsoleView().environmentObject(store)
-            }
-            .sheet(isPresented: $showCreateBatchSheetFromCalc) {
-                NavigationStack {
-                    CreateBatchSheetView(
-                        initialSubstrateName: "CVG Substraat (1:2)",
-                        initialDryWeight: "\(Int(coirGrams))"
-                    )
-                    .environmentObject(store)
-                }
-            }
-            .sheet(isPresented: $showCustomTimerSheet) {
-                NavigationStack {
-                    Form {
-                        Section(
-                            header: Text(store.t(nl: "Aangepaste Timer Instellen", en: "Set Custom Timer")),
-                            footer: Text(store.t(
-                                nl: "Geen vaste presets vooraf: vul zelf de gewenste timer-naam en minuten in.",
-                                en: "No forced presets: enter your own custom timer name and minutes."
-                            ))
-                        ) {
-                            TextField(store.t(nl: "Naam van de timer (bv. Snelkookpan)", en: "Timer Name (e.g. Pressure Cooker)"), text: $customTimerLabel)
+                    
+                    Section {
+                        Button {
+                            let mins = Int(customTimerMinutesText) ?? 90
+                            let label = customTimerLabel.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "Lab Timer", en: "Lab Timer") : customTimerLabel.trimmingCharacters(in: .whitespaces)
+                            startTimer(label: label, minutes: mins)
+                            activeSheet = nil
+                        } label: {
                             HStack {
-                                Text(store.t(nl: "Duur (minuten):", en: "Duration (minutes):"))
                                 Spacer()
-                                TextField(store.t(nl: "bijv. 90", en: "e.g. 90"), text: $customTimerMinutesText)
-                                    .keyboardType(.numberPad)
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(width: 80)
-                            }
-                        }
-                        
-                        Section {
-                            Button {
-                                let mins = Int(customTimerMinutesText) ?? 90
-                                let label = customTimerLabel.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "Lab Timer", en: "Lab Timer") : customTimerLabel.trimmingCharacters(in: .whitespaces)
-                                startTimer(label: label, minutes: mins)
-                                showCustomTimerSheet = false
-                            } label: {
-                                HStack {
-                                    Spacer()
-                                    Image(systemName: "play.fill")
-                                    Text(store.t(nl: "Start Aangepaste Timer", en: "Start Custom Timer"))
-                                        .font(.headline)
-                                        .foregroundColor(MycoTheme.green)
-                                    Spacer()
-                                }
+                                Image(systemName: "play.fill")
+                                Text(store.t(nl: "Start Aangepaste Timer", en: "Start Custom Timer"))
+                                    .font(.headline)
+                                    .foregroundColor(MycoTheme.green)
+                                Spacer()
                             }
                         }
                     }
-                    .navigationTitle(store.t(nl: "Eigen Timer Invullen", en: "Custom Timer"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(store.t(nl: "Annuleren", en: "Cancel")) {
-                                showCustomTimerSheet = false
-                            }
+                }
+                .navigationTitle(store.t(nl: "Eigen Timer Invullen", en: "Custom Timer"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(store.t(nl: "Annuleren", en: "Cancel")) {
+                            activeSheet = nil
                         }
                     }
                 }
@@ -502,7 +422,7 @@ struct ModernToolsAndPresetsTabView: View {
                     .foregroundColor(MycoTheme.textSecondary)
                 Spacer()
                 Button {
-                    showCustomTimerSheet = true
+                    activeSheet = .customTimer
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus.circle.fill")
@@ -516,11 +436,11 @@ struct ModernToolsAndPresetsTabView: View {
             
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    quickTimerPill(name: "Graan 90m", minutes: 90, icon: "takeoutbag.and.cup.and.straw")
-                    quickTimerPill(name: "Agar 45m", minutes: 45, icon: "flask.fill")
+                    quickTimerPill(name: store.t(nl: "Graan 90m", en: "Grain 90m"), minutes: 90, icon: "takeoutbag.and.cup.and.straw")
+                    quickTimerPill(name: store.t(nl: "Agar 45m", en: "Agar 45m"), minutes: 45, icon: "flask.fill")
                     quickTimerPill(name: "LC 30m", minutes: 30, icon: "drop.fill")
                     quickTimerPill(name: "CVG 120m", minutes: 120, icon: "water.waves")
-                    quickTimerPill(name: "Hout 150m", minutes: 150, icon: "leaf.fill")
+                    quickTimerPill(name: store.t(nl: "Hout 150m", en: "Hardwood 150m"), minutes: 150, icon: "leaf.fill")
                 }
             }
         }
@@ -565,16 +485,31 @@ struct ModernToolsAndPresetsTabView: View {
             store.save()
         }
         
-        let isSterilization = minutes >= 30 && (label.contains("Graan") || label.contains("Agar") || label.contains("LC") || label.contains("CVG") || label.contains("Hout") || label.contains("Snelkookpan") || label.contains("Autoclaaf"))
-        store.startDynamicIslandTimer(label: label, totalMinutes: minutes, notes: isSterilization ? "15 PSI • +6u Afkoeling" : "Lab Timer")
+        let isSterilization = minutes >= 30 && (
+            label.contains("Graan") || label.contains("Grain") ||
+            label.contains("Agar") || label.contains("LC") ||
+            label.contains("CVG") || label.contains("Hout") ||
+            label.contains("Hardwood") || label.contains("Snelkookpan") ||
+            label.contains("Pressure") || label.contains("Autoclaaf") || label.contains("Autoclave")
+        )
+        store.startDynamicIslandTimer(label: label, totalMinutes: minutes, notes: isSterilization ? store.t(nl: "15 PSI • +6u Afkoeling", en: "15 PSI • +6h Cooldown") : store.t(nl: "Lab Timer", en: "Lab Timer"))
+        
+        let sterilTitle = isSterilization
+            ? store.t(nl: "🔥 Sterilisatie Voltooid (\(minutes)m)", en: "🔥 Sterilization Complete (\(minutes)m)")
+            : store.t(nl: "⏱️ MycoLabs Timer Verstreken", en: "⏱️ MycoLabs Timer Finished")
+        let sterilBody = isSterilization
+            ? store.t(nl: "De cyclus '\(label)' is klaar! Laat de snelkookpan gesloten en rustig afkoelen.", en: "Cycle '\(label)' is complete! Keep pressure cooker sealed and let it cool down.")
+            : store.t(nl: "De timer '\(label)' (\(minutes) min) is afgelopen!", en: "Timer '\(label)' (\(minutes) min) has finished!")
+        let coolTitle = store.t(nl: "❄️ Substraat Veilig Afgekoeld (<25°C)", en: "❄️ Substrate Safely Cooled (<25°C)")
+        let coolBody = store.t(nl: "'\(label)' is afgekoeld naar kamertemperatuur. Het is nu veilig om te inoculeren!", en: "'\(label)' has cooled down to room temperature. It is now safe to inoculate!")
         
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             
             // 1. Sterilization timer finished
             let content = UNMutableNotificationContent()
-            content.title = isSterilization ? "🔥 Sterilisatie Voltooid (\(minutes)m)" : "⏱️ MycoLabs Timer Verstreken"
-            content.body = isSterilization ? "De cyclus '\(label)' is klaar! Laat de snelkookpan gesloten en rustig afkoelen." : "De timer '\(label)' (\(minutes) min) is afgelopen!"
+            content.title = sterilTitle
+            content.body = sterilBody
             content.sound = .default
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(minutes * 60), repeats: false)
             let request = UNNotificationRequest(identifier: t.id.uuidString, content: content, trigger: trigger)
@@ -583,8 +518,8 @@ struct ModernToolsAndPresetsTabView: View {
             // 2. If sterilization, also schedule 6-hour cool-down alert (<25°C)
             if isSterilization {
                 let coolContent = UNMutableNotificationContent()
-                coolContent.title = "❄️ Substraat Veilig Afgekoeld (<25°C)"
-                coolContent.body = "'\(label)' is afgekoeld naar kamertemperatuur. Het is nu veilig om te inoculeren!"
+                coolContent.title = coolTitle
+                coolContent.body = coolBody
                 coolContent.sound = .default
                 let coolTrigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval((minutes * 60) + (6 * 3600)), repeats: false)
                 let coolRequest = UNNotificationRequest(identifier: t.id.uuidString + "-cooldown", content: coolContent, trigger: coolTrigger)
@@ -594,8 +529,9 @@ struct ModernToolsAndPresetsTabView: View {
     }
     
     private func startCooldownTimer(for timer: LabTimerItem) {
+        let coolLabel = store.t(nl: "❄️ Afkoelen: \(timer.label)", en: "❄️ Cooldown: \(timer.label)")
         let coolTimer = LabTimerItem(
-            label: "❄️ Afkoelen: \(timer.label)",
+            label: coolLabel,
             endDate: Date().addingTimeInterval(6 * 3600),
             totalMinutes: 360
         )
@@ -603,13 +539,16 @@ struct ModernToolsAndPresetsTabView: View {
             store.db.timers.append(coolTimer)
             store.save()
         }
-        store.startDynamicIslandTimer(label: "❄️ Afkoelen: \(timer.label)", totalMinutes: 360, notes: "Rustig afkoelen naar <25°C")
+        store.startDynamicIslandTimer(label: coolLabel, totalMinutes: 360, notes: store.t(nl: "Rustig afkoelen naar <25°C", en: "Cooling gently to <25°C"))
+        
+        let coolTitle = store.t(nl: "❄️ Substraat Veilig Afgekoeld (<25°C)", en: "❄️ Substrate Safely Cooled (<25°C)")
+        let coolBody = store.t(nl: "De inhoud van '\(timer.label)' is nu volledig op kamertemperatuur. Klaar om te inoculeren!", en: "The contents of '\(timer.label)' are now at room temperature. Ready to inoculate!")
         
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = "❄️ Substraat Veilig Afgekoeld (<25°C)"
-            content.body = "De inhoud van '\(timer.label)' is nu volledig op kamertemperatuur. Klaar om te inoculeren!"
+            content.title = coolTitle
+            content.body = coolBody
             content.sound = .default
             let trig = UNTimeIntervalNotificationTrigger(timeInterval: 6 * 3600, repeats: false)
             let req = UNNotificationRequest(identifier: coolTimer.id.uuidString, content: content, trigger: trig)
@@ -620,7 +559,7 @@ struct ModernToolsAndPresetsTabView: View {
     // MARK: - Section Selector Bar
     private var sectionSelectorBar: some View {
         HStack(spacing: 6) {
-            sectionSelectorButton(title: store.t(nl: "Apparatuur", en: "Devices"), icon: "slider.horizontal.3", index: 0)
+            sectionSelectorButton(title: store.t(nl: "Timers & Hub", en: "Timers & Hub"), icon: "timer", index: 0)
             sectionSelectorButton(title: store.t(nl: "Calculators", en: "Calculators"), icon: "function", index: 1)
             sectionSelectorButton(title: store.t(nl: "Recepten", en: "Recipes"), icon: "book.closed.fill", index: 2)
         }
@@ -651,497 +590,96 @@ struct ModernToolsAndPresetsTabView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - LAB APPARATEN & HARDWARE BENTO GRID (PHYSICAL DEVICES)
-    private var labDevicesBentoGrid: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(store.t(nl: "Lab Apparaten & Hardware", en: "Lab Devices & Hardware"))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(MycoTheme.textSecondary)
-            
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                // 1. Tuya Smart Hub
-                Button {
-                    showSmartEnvironmentHub = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(MycoTheme.green.opacity(0.18))
-                                    .frame(width: 32, height: 32)
-                                Image(systemName: "powerplug.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(MycoTheme.green)
-                            }
-                            Spacer()
-                            Circle()
-                                .fill(activeSmartDevicesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
-                                .frame(width: 7, height: 7)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Smart Hardware Hub", en: "Smart Hardware Hub"))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "\(activeSmartDevicesCount) actief gekoppeld", en: "\(activeSmartDevicesCount) actively paired"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MycoTheme.card)
-                    .cornerRadius(14)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                
-                // 2. Kweekcamera Stream
-                Button {
-                    showRemoteMonitor = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.teal.opacity(0.18))
-                                    .frame(width: 32, height: 32)
-                                Image(systemName: "video.badge.waveform.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(Color.teal)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Kweekcamera", en: "Grow Camera"))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "Live monitor & audio", en: "Live monitor & audio"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MycoTheme.card)
-                    .cornerRadius(14)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                // 3. Onderhoudsmodus (Veilig werken in kweekruimte)
-                Button {
-                    showMaintenanceSheet = true
-                } label: {
-                    let isMaint = store.db.environmentConfig.isMaintenanceModeActive
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(isMaint ? Color.orange.opacity(0.3) : Color.orange.opacity(0.18))
-                                    .frame(width: 32, height: 32)
-                                Image(systemName: "wrench.and.screwdriver.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(Color.orange)
-                            }
-                            Spacer()
-                            Circle()
-                                .fill(isMaint ? Color.orange : Color.white.opacity(0.2))
-                                .frame(width: 7, height: 7)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Onderhoudsmodus", en: "Maintenance Mode"))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(isMaint ? store.t(nl: "Actief • Autopilot uit", en: "Active • Autopilot off") : store.t(nl: "Standby • Veilig werken", en: "Standby • Work safe"))
-                                .font(.system(size: 10))
-                                .foregroundColor(isMaint ? Color.orange : MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MycoTheme.card)
-                    .cornerRadius(14)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(isMaint ? Color.orange.opacity(0.4) : Color.white.opacity(0.08), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: - CLEANROOM AI & GEAVANCEERDE SYSTEEM HUB (CENTRALE MATRIX)
-    private var cleanroomAIAndAdvancedSystemCentralCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header
-            HStack(alignment: .center, spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.purple.opacity(0.35), Color.blue.opacity(0.35)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "brain.head.profile")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(Color.cyan)
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(store.t(nl: "Cleanroom AI & Systeem Hub", en: "Cleanroom AI & System Hub"))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white)
-                        
-                        Text(store.t(nl: "CENTRALE", en: "CENTRAL"))
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.cyan)
-                            .cornerRadius(4)
-                    }
-                    
-                    Text(store.t(nl: "Centrale besturing van AI, Klimaatprofielen, Interlocks & Pi Autopilot", en: "Central control for AI, Climate Profiles, Interlocks & Pi Autopilot"))
-                        .font(.system(size: 11))
-                        .foregroundColor(MycoTheme.textSecondary)
-                        .lineLimit(1)
-                }
-                
-                Spacer()
-                
-                Button {
-                    showAICommandCenter = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(store.t(nl: "AI Hub (4 Stappen)", en: "AI Hub (4 Steps)"))
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color.cyan)
-                    .cornerRadius(8)
-                }
-            }
-
-            // Pi Hub IP Status & Direct Sync Bar
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(store.candidatePiHubIPs.isEmpty ? Color.orange : (store.piHubStatusOnline ? MycoTheme.green : Color.yellow))
-                        .frame(width: 8, height: 8)
-                    
-                    Text(store.candidatePiHubIPs.isEmpty
-                         ? store.t(nl: "Pi IP Instellen", en: "Set Pi IP")
-                         : "Pi Hub: \(store.db.environmentConfig.effectivePiHubIP)")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.08))
-                .cornerRadius(8)
-                
-                Spacer()
-
-                // Direct Pi Sync Button
-                Button {
-                    Task {
-                        isSyncingToPi = true
-                        let gen = UINotificationFeedbackGenerator()
-                        let ok = await store.syncSettingsToPiHub()
-                        if ok {
-                            gen.notificationOccurred(.success)
-                        } else {
-                            gen.notificationOccurred(.warning)
-                        }
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                        isSyncingToPi = false
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if isSyncingToPi {
-                            ProgressView()
-                                .tint(.white)
-                                .scaleEffect(0.7)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        Text(store.t(nl: "Sync naar Pi", en: "Sync to Pi"))
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .leading, endPoint: .trailing))
-                    .cornerRadius(8)
-                }
-                .disabled(isSyncingToPi)
-
-                // Pi Hub Video Archive Button
-                Button {
-                    showPiHubVideoArchive = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "externaldrive.badge.timemachine")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(store.t(nl: "Pi Video's", en: "Pi Videos"))
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(Color.cyan)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
-                    .background(Color.cyan.opacity(0.18))
-                    .cornerRadius(8)
-                }
-            }
-
-            // Central AI & System Features Bento
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                // 1. Cleanroom Spraak AI Console
-                Button {
-                    showCleanroomVoiceSheet = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.purple.opacity(0.2))
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: "mic.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(Color.purple)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Spraak AI Console", en: "Cleanroom Voice AI"))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "Hands-free spraakcommando's", en: "Hands-free voice triggers"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.05))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.purple.opacity(0.25), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                // 2. Optische Meter Lezer & Vision AI
-                Button {
-                    showOpticalHygrometerSheet = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.cyan.opacity(0.2))
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: "camera.metering.matrix")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(Color.cyan)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Optische Meter AI", en: "Optical Meter AI"))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "OCR & Analoge meters", en: "OCR & Analog gauges"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.05))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.cyan.opacity(0.25), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                // 3. Geavanceerde Dag/Nacht Matrix & Klimaat
-                Button {
-                    showAdvancedClimateSettings = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.blue.opacity(0.2))
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: "sun.and.horizon.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(Color.blue)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "Klimaat & Dag/Nacht", en: "Climate & Day/Night"))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "Doel RV & Temp curves", en: "Target RH & Temp curves"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.05))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.blue.opacity(0.25), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-
-                // 4. AI Zelfdiagnose & Simulatie Agent
-                Button {
-                    showUserTestingAgentSheet = true
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            ZStack {
-                                Circle()
-                                    .fill(MycoTheme.green.opacity(0.2))
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: "checklist.checked")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(MycoTheme.green)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.t(nl: "AI Test Agent", en: "AI Testing Agent"))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(store.t(nl: "46 automatische lab-tests", en: "46 automated lab tests"))
-                                .font(.system(size: 10))
-                                .foregroundColor(MycoTheme.textSecondary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.05))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(MycoTheme.green.opacity(0.25), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Sequentiële Veiligheidsinterlock Status Info
-            HStack(spacing: 8) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(MycoTheme.green)
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.t(nl: "Sequentiële Interlock: Afzuiging vs Mist", en: "Sequential Interlock: Exhaust vs Mist"))
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(store.t(nl: "Voorkomt dat mist direct wordt afgezogen. Pi Hub schakelt bevochtiger automatisch uit tijdens FAE met 30s post-boost.", en: "Prevents mist from being vented out. Pi Hub pauses humidifier during FAE with 30s post-boost."))
-                        .font(.system(size: 10))
-                        .foregroundColor(MycoTheme.textSecondary)
-                }
-            }
-            .padding(10)
-            .background(Color.black.opacity(0.25))
-            .cornerRadius(10)
-        }
-        .padding(14)
-        .background(
-            LinearGradient(
-                colors: [Color(white: 0.12), Color(white: 0.08)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(
-                    LinearGradient(
-                        colors: [Color.cyan.opacity(0.4), Color.purple.opacity(0.3), Color.white.opacity(0.1)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.5
-                )
-        )
-    }
-
-    // MARK: - LAB TOOLS SUITE CARD (TOOLS)
-    private var labToolsSuiteCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(store.t(nl: "Lab Tools & Hulpmiddelen", en: "Lab Tools & Utilities"))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(MycoTheme.textSecondary)
-
-            // Ruimte & Klimaat (CFM / m3)
-            Button {
-                showSpaceCalculator = true
-            } label: {
+    // MARK: - SMART LAB HUB SUMMARY CARD (1 CENTRALE INGANG)
+    private var smartLabHubSummaryCard: some View {
+        Button {
+            activeSheet = .smartEnvironmentHub
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     ZStack {
-                        Circle()
-                            .fill(MycoTheme.blue.opacity(0.18))
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "cube.transparent")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(MycoTheme.blue)
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(
+                                LinearGradient(
+                                    colors: [MycoTheme.green.opacity(0.28), Color.cyan.opacity(0.22)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "cpu.fill")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundColor(MycoTheme.green)
                     }
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.t(nl: "Ruimte & Afzuiging AI", en: "Grow Space & Ventilation AI"))
-                            .font(.system(size: 14, weight: .bold))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.t(nl: "Smart Lab & Hardware Hub", en: "Smart Lab & Hardware Hub"))
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundColor(.white)
-                        Text(store.t(nl: "Bereken kubieke meters (m³), vereiste luchtverversing (CFM) & ventilatorvermogen", en: "Calculate cubic meters (m³), fresh air exchange (CFM) & exhaust fan sizing"))
-                            .font(.system(size: 11))
-                            .foregroundColor(MycoTheme.textSecondary)
+                        Text(store.t(
+                            nl: "Stekkers, Klimaat, Camera, Spraak AI, NFC & Pi Autopilot",
+                            en: "Plugs, Climate, Camera, Voice AI, NFC & Pi Autopilot"
+                        ))
+                        .font(.system(size: 11))
+                        .foregroundColor(MycoTheme.textSecondary)
+                        .lineLimit(2)
                     }
-                    
+
                     Spacer()
-                    
+
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(MycoTheme.textSecondary)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(MycoTheme.card)
-                .cornerRadius(14)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(activeSmartDevicesCount > 0 ? MycoTheme.green : MycoTheme.textSecondary)
+                            .frame(width: 6, height: 6)
+                        Text(store.t(nl: "\(activeSmartDevicesCount) actief", en: "\(activeSmartDevicesCount) active"))
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.08))
+                    .cornerRadius(6)
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(store.db.environmentConfig.isAutopilotEnabled ? MycoTheme.green : Color.orange)
+                            .frame(width: 6, height: 6)
+                        Text(store.db.environmentConfig.isAutopilotEnabled ? "Autopilot ON" : "Autopilot OFF")
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(store.db.environmentConfig.isAutopilotEnabled ? MycoTheme.green : Color.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.08))
+                    .cornerRadius(6)
+
+                    if store.piHubStatusOnline {
+                        Text("Pi Online")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(Color.cyan)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.cyan.opacity(0.15))
+                            .cornerRadius(6)
+                    }
+
+                    Spacer()
+                }
             }
-            .buttonStyle(.plain)
+            .padding(14)
+            .background(MycoTheme.card)
+            .cornerRadius(16)
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(MycoTheme.green.opacity(0.32), lineWidth: 1))
         }
+        .buttonStyle(.plain)
     }
-    
+
     // MARK: - CALCULATORS SUITE
     private var calculatorsSuiteSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1155,11 +693,11 @@ struct ModernToolsAndPresetsTabView: View {
             // Calculator Selector Segment
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    calcSelectorChip(title: "🌾 CVG Substraat", index: 0)
-                    calcSelectorChip(title: "✨ AI Recepten", index: 1)
+                    calcSelectorChip(title: store.t(nl: "🌾 CVG Substraat", en: "🌾 CVG Substrate"), index: 0)
+                    calcSelectorChip(title: store.t(nl: "✨ AI Recepten", en: "✨ AI Recipes"), index: 1)
                     calcSelectorChip(title: "🧫 Agar & LC", index: 2)
-                    calcSelectorChip(title: "⚖️ Oogst & Droog", index: 3)
-                    calcSelectorChip(title: "💨 Ruimte & Ventilatie", index: 4)
+                    calcSelectorChip(title: store.t(nl: "⚖️ Oogst & Droog", en: "⚖️ Harvest & Dry"), index: 3)
+                    calcSelectorChip(title: store.t(nl: "💨 Ruimte & Ventilatie", en: "💨 Space & Ventilation"), index: 4)
                 }
             }
             
@@ -1187,7 +725,7 @@ struct ModernToolsAndPresetsTabView: View {
                             }
                             Spacer()
                             Button {
-                                showSpaceCalculator = true
+                                activeSheet = .spaceCalculator
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -1274,7 +812,7 @@ struct ModernToolsAndPresetsTabView: View {
                     }
 
                     Button {
-                        showCreateBatchSheetFromCalc = true
+                        activeSheet = .createBatchFromCalc
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "plus.circle.fill")
@@ -1320,7 +858,7 @@ struct ModernToolsAndPresetsTabView: View {
                         .font(.system(size: 12))
                         .foregroundColor(MycoTheme.textSecondary)
                     Spacer()
-                    TextField("bijv. 650", text: $coirInputText)
+                    TextField(store.t(nl: "bijv. 650", en: "e.g. 650"), text: $coirInputText)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 90)
@@ -1329,7 +867,7 @@ struct ModernToolsAndPresetsTabView: View {
                             let clean = newV.replacingOccurrences(of: ",", with: ".")
                             if let val = Double(clean), val > 0 { coirGrams = val }
                         }
-                    Text("gram").font(.caption).foregroundColor(.white)
+                    Text(store.t(nl: "gram", en: "grams")).font(.caption).foregroundColor(.white)
                 }
             } else if substrateMode == 1 {
                 HStack {
@@ -1337,7 +875,7 @@ struct ModernToolsAndPresetsTabView: View {
                         .font(.system(size: 12))
                         .foregroundColor(MycoTheme.textSecondary)
                     Spacer()
-                    TextField("bijv. 8.5", text: $targetLitersText)
+                    TextField(store.t(nl: "bijv. 8.5", en: "e.g. 8.5"), text: $targetLitersText)
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 90)
@@ -1349,7 +887,7 @@ struct ModernToolsAndPresetsTabView: View {
                                 coirGrams = val * 76.5
                             }
                         }
-                    Text("liter").font(.caption).foregroundColor(.white)
+                    Text(store.t(nl: "liter", en: "liters")).font(.caption).foregroundColor(.white)
                 }
             } else {
                 HStack(spacing: 8) {
@@ -1358,7 +896,7 @@ struct ModernToolsAndPresetsTabView: View {
                             coirGrams = Double(bricks * 650)
                             coirInputText = "\(Int(coirGrams))"
                         } label: {
-                            Text("\(bricks)x Blok (\(bricks * 650)g)")
+                            Text(store.t(nl: "\(bricks)x Blok (\(bricks * 650)g)", en: "\(bricks)x Brick (\(bricks * 650)g)"))
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(coirGrams == Double(bricks * 650) ? .white : MycoTheme.textSecondary)
                                 .padding(.horizontal, 10)
@@ -1381,11 +919,15 @@ struct ModernToolsAndPresetsTabView: View {
             let approxYieldLiters = activeCoirGrams / 76.5
             let approxYieldKg = (activeCoirGrams + waterNeededML + vermiculiteGrams + gypsumGrams) / 1000.0
             
+            let cupsUnit = store.t(nl: "kp", en: "cups")
+            let tbspUnit = store.t(nl: "el", en: "tbsp")
+            let approxPrefix = store.t(nl: "ca.", en: "approx.")
+            
             let vermiculiteDisplay: String = {
                 if substrateMode == 1 {
-                    return String(format: "%.1fL (%.0fg / ~%.0f kp)", vermiculiteLiters, vermiculiteGrams, vermiculiteCups)
+                    return String(format: "%.1fL (%.0fg / ~%.0f %@)", vermiculiteLiters, vermiculiteGrams, vermiculiteCups, cupsUnit)
                 } else {
-                    return String(format: "%.0fg (%.1fL / ~%.0f kp)", vermiculiteGrams, vermiculiteLiters, vermiculiteCups)
+                    return String(format: "%.0fg (%.1fL / ~%.0f %@)", vermiculiteGrams, vermiculiteLiters, vermiculiteCups, cupsUnit)
                 }
             }()
             
@@ -1398,11 +940,11 @@ struct ModernToolsAndPresetsTabView: View {
             }()
             
             let gypsumDisplay: String = {
-                return String(format: "%.0fg (ca. %.1f el)", gypsumGrams, max(0.5, gypsumTablespoons))
+                return String(format: "%.0fg (%@ %.1f %@)", gypsumGrams, approxPrefix, max(0.5, gypsumTablespoons), tbspUnit)
             }()
             
             let yieldDisplay: String = {
-                return String(format: "± %.1fL (ca. %.1f kg)", approxYieldLiters, approxYieldKg)
+                return String(format: "± %.1fL (%@ %.1f kg)", approxYieldLiters, approxPrefix, approxYieldKg)
             }()
             
             VStack(spacing: 8) {
@@ -1444,7 +986,7 @@ struct ModernToolsAndPresetsTabView: View {
                 .buttonStyle(.plain)
                 
                 Button {
-                    showCreateBatchSheetFromCalc = true
+                    activeSheet = .createBatchFromCalc
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
@@ -1463,28 +1005,43 @@ struct ModernToolsAndPresetsTabView: View {
     }
     
     private func saveCVGRecipe(coirGrams: Double, vermiculiteGrams: Double, gypsumGrams: Double, waterML: Double, yieldLiters: Double) {
-        let name = "CVG Substraat (\(Int(coirGrams))g / \(String(format: "%.1f", yieldLiters))L)"
+        let name = store.t(
+            nl: "CVG Substraat (\(Int(coirGrams))g / \(String(format: "%.1f", yieldLiters))L)",
+            en: "CVG Substrate (\(Int(coirGrams))g / \(String(format: "%.1f", yieldLiters))L)"
+        )
         let rec = PreparationRecipe(
             name: name,
             category: "Substraat",
             targetPhase: .bulk,
-            containerName: "Monotub / Filterzak",
-            substrateName: "CVG Mix (Kokos, Vermiculiet, Gips)",
+            containerName: store.t(nl: "Monotub / Filterzak", en: "Monotub / Filter Bag"),
+            substrateName: store.t(nl: "CVG Mix (Kokos, Vermiculiet, Gips)", en: "CVG Mix (Coco Coir, Vermiculite, Gypsum)"),
             spawnToBulkRatio: "1:2",
             drySubstrateWeightGrams: coirGrams,
-            sterilizationNotes: "Pasteurisatie in afgesloten emmer (6-8 uur) of 90 min op 15 PSI (121°C) in snelkookpan.",
-            preparationInstructions: """
-            1. Plaats de droge kokosvezel (\(Int(coirGrams))g) in een hittebestendige emmer of pot.
-            2. Voeg \(Int(vermiculiteGrams))g vermiculiet en \(Int(gypsumGrams))g gips toe en meng droog.
-            3. Breng \(Int(waterML))ml water aan de kook (100°C).
-            4. Giet het kokende water over het droge substraat en sluit het deksel luchtdicht af.
-            5. Laat minimaal 6 tot 8 uur rustig afkoelen tot kamertemperatuur (<25°C) alvorens te enten met broed.
-            """,
+            sterilizationNotes: store.t(
+                nl: "Pasteurisatie in afgesloten emmer (6-8 uur) of 90 min op 15 PSI (121°C) in snelkookpan.",
+                en: "Bucket tek pasteurization (6-8 hrs) or 90 min at 15 PSI (121°C) in pressure cooker."
+            ),
+            preparationInstructions: store.t(
+                nl: """
+                1. Plaats de droge kokosvezel (\(Int(coirGrams))g) in een hittebestendige emmer of pot.
+                2. Voeg \(Int(vermiculiteGrams))g vermiculiet en \(Int(gypsumGrams))g gips toe en meng droog.
+                3. Breng \(Int(waterML))ml water aan de kook (100°C).
+                4. Giet het kokende water over het droge substraat en sluit het deksel luchtdicht af.
+                5. Laat minimaal 6 tot 8 uur rustig afkoelen tot kamertemperatuur (<25°C) alvorens te enten met broed.
+                """,
+                en: """
+                1. Place dry coco coir (\(Int(coirGrams))g) in a heat-resistant bucket or container.
+                2. Add \(Int(vermiculiteGrams))g vermiculite and \(Int(gypsumGrams))g gypsum and mix dry.
+                3. Bring \(Int(waterML))ml water to a rolling boil (100°C).
+                4. Pour the boiling water over the dry substrate and seal the lid tightly.
+                5. Let cool for at least 6 to 8 hours to room temperature (<25°C) before spawning.
+                """
+            ),
             ingredients: [
-                RecipeIngredient(name: "Kokosvezel (Coco Coir)", amountPerBatch: coirGrams, unit: "gram"),
-                RecipeIngredient(name: "Vermiculiet", amountPerBatch: vermiculiteGrams, unit: "gram"),
-                RecipeIngredient(name: "Gips (Calcium / Gipsmeel)", amountPerBatch: gypsumGrams, unit: "gram"),
-                RecipeIngredient(name: "Kokend Water", amountPerBatch: waterML, unit: "ml")
+                RecipeIngredient(name: store.t(nl: "Kokosvezel (Coco Coir)", en: "Coco Coir"), amountPerBatch: coirGrams, unit: "gram"),
+                RecipeIngredient(name: store.t(nl: "Vermiculiet", en: "Vermiculite"), amountPerBatch: vermiculiteGrams, unit: "gram"),
+                RecipeIngredient(name: store.t(nl: "Gips (Calcium / Gipsmeel)", en: "Gypsum (Calcium Sulfate)"), amountPerBatch: gypsumGrams, unit: "gram"),
+                RecipeIngredient(name: store.t(nl: "Kokend Water", en: "Boiling Water"), amountPerBatch: waterML, unit: "ml")
             ]
         )
         store.db.preparationRecipes.insert(rec, at: 0)
@@ -1501,6 +1058,10 @@ struct ModernToolsAndPresetsTabView: View {
         let ingredients = res.ingredients.map { ing in
             RecipeIngredient(name: ing.name, amountPerBatch: 1.0, unit: ing.amountFormatted)
         }
+        let sterilization = store.isEnglish ? res.sterilizationGuideEn : res.sterilizationGuideNl
+        let explanation = store.isEnglish
+            ? (res.aiExplanationEn.isEmpty ? res.safetyNotesEn : res.aiExplanationEn)
+            : (res.aiExplanationNl.isEmpty ? res.safetyNotesNl : res.aiExplanationNl)
         let rec = PreparationRecipe(
             name: res.title,
             category: res.category.rawValue,
@@ -1509,8 +1070,8 @@ struct ModernToolsAndPresetsTabView: View {
             substrateName: res.title,
             spawnToBulkRatio: "1:2",
             drySubstrateWeightGrams: 650,
-            sterilizationNotes: res.sterilizationGuideNl,
-            preparationInstructions: res.aiExplanationNl.isEmpty ? res.safetyNotesNl : res.aiExplanationNl,
+            sterilizationNotes: sterilization,
+            preparationInstructions: explanation,
             ingredients: ingredients
         )
         store.db.preparationRecipes.insert(rec, at: 0)
@@ -1560,7 +1121,8 @@ struct ModernToolsAndPresetsTabView: View {
                         category: .substrate,
                         selectedIngredients: ["Kokosvezel (Coir)", "Vermiculiet", "Gips (Calcium)"],
                         batchSize: 8.5,
-                        unit: .liter
+                        unit: .liter,
+                        isEnglish: store.isEnglish
                     )
                 } label: {
                     HStack(spacing: 4) {
@@ -1580,7 +1142,8 @@ struct ModernToolsAndPresetsTabView: View {
                         category: .agar,
                         selectedIngredients: ["Agar-Agar Poeder", "Licht Moutextract (LME)"],
                         batchSize: 500,
-                        unit: .milliliter
+                        unit: .milliliter,
+                        isEnglish: store.isEnglish
                     )
                 } label: {
                     HStack(spacing: 4) {
@@ -1657,7 +1220,7 @@ struct ModernToolsAndPresetsTabView: View {
                     .font(.system(size: 12))
                     .foregroundColor(MycoTheme.textSecondary)
                 Spacer()
-                TextField("bijv. 500", text: $waterVolumeText)
+                TextField(store.t(nl: "bijv. 500", en: "e.g. 500"), text: $waterVolumeText)
                     .keyboardType(.numberPad)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 90)
@@ -1673,9 +1236,9 @@ struct ModernToolsAndPresetsTabView: View {
             if mediaKind == "Agar" {
                 VStack(spacing: 6) {
                     recipeResultRow(icon: "drop.fill", title: store.t(nl: "Gedestilleerd Water", en: "Distilled Water"), value: "\(Int(effectiveWaterML)) ml", color: MycoTheme.blue)
-                    recipeResultRow(icon: "sparkles", title: "Agar-Agar Poeder", value: String(format: "%.1f g", 10.0 * factor), color: MycoTheme.amber)
-                    recipeResultRow(icon: "leaf.fill", title: "Licht Moutextract (LME)", value: String(format: "%.1f g", 10.0 * factor), color: MycoTheme.green)
-                    recipeResultRow(icon: "circle.fill", title: "Optioneel: Gistextract / Peptone", value: String(format: "%.1f g", 0.5 * factor), color: Color.purple)
+                    recipeResultRow(icon: "sparkles", title: store.t(nl: "Agar-Agar Poeder", en: "Agar-Agar Powder"), value: String(format: "%.1f g", 10.0 * factor), color: MycoTheme.amber)
+                    recipeResultRow(icon: "leaf.fill", title: store.t(nl: "Licht Moutextract (LME)", en: "Light Malt Extract (LME)"), value: String(format: "%.1f g", 10.0 * factor), color: MycoTheme.green)
+                    recipeResultRow(icon: "circle.fill", title: store.t(nl: "Optioneel: Gistextract / Peptone", en: "Optional: Yeast Extract / Peptone"), value: String(format: "%.1f g", 0.5 * factor), color: Color.purple)
                 }
                 .padding(10)
                 .background(Color.white.opacity(0.04))
@@ -1683,8 +1246,8 @@ struct ModernToolsAndPresetsTabView: View {
             } else {
                 VStack(spacing: 6) {
                     recipeResultRow(icon: "drop.fill", title: store.t(nl: "Gedestilleerd Water", en: "Distilled Water"), value: "\(Int(effectiveWaterML)) ml", color: MycoTheme.blue)
-                    recipeResultRow(icon: "drop.triangle.fill", title: "LME of Karo Glucosestroop (4%)", value: String(format: "%.1f g", 20.0 * factor), color: MycoTheme.amber)
-                    recipeResultRow(icon: "sparkles", title: "Gistextract / Peptone", value: String(format: "%.1f g", 0.5 * factor), color: MycoTheme.green)
+                    recipeResultRow(icon: "drop.triangle.fill", title: store.t(nl: "LME of Karo Glucosestroop (4%)", en: "LME or Karo Corn Syrup (4%)"), value: String(format: "%.1f g", 20.0 * factor), color: MycoTheme.amber)
+                    recipeResultRow(icon: "sparkles", title: store.t(nl: "Gistextract / Peptone", en: "Yeast Extract / Peptone"), value: String(format: "%.1f g", 0.5 * factor), color: MycoTheme.green)
                 }
                 .padding(10)
                 .background(Color.white.opacity(0.04))
@@ -1726,7 +1289,7 @@ struct ModernToolsAndPresetsTabView: View {
                     Text(store.t(nl: "Benodigd Oogstgewicht:", en: "Calculated Harvest Weight:"))
                         .font(.system(size: 11))
                         .foregroundColor(MycoTheme.textSecondary)
-                    Text(String(format: "%.1f gram %@", finalGrams, isFreshWet ? store.t(nl: "vers geoogst (nat)", en: "freshly harvested (wet)") : store.t(nl: "gedroogd", en: "dry")))
+                    Text(String(format: store.t(nl: "%.1f gram %@", en: "%.1f grams %@"), finalGrams, isFreshWet ? store.t(nl: "vers geoogst (nat)", en: "freshly harvested (wet)") : store.t(nl: "gedroogd", en: "dry")))
                         .font(.system(size: 16, weight: .bold, design: .monospaced))
                         .foregroundColor(MycoTheme.green)
                 }
@@ -1741,7 +1304,7 @@ struct ModernToolsAndPresetsTabView: View {
     // MARK: - QR CODE STUDIO CARD
     private var qrStudioLauncherCard: some View {
         Button {
-            showQRArchive = true
+            activeSheet = .qrArchive
         } label: {
             HStack(spacing: 12) {
                 ZStack {
@@ -1787,55 +1350,6 @@ struct ModernToolsAndPresetsTabView: View {
         .buttonStyle(.plain)
     }
 
-    private var userTestingAgentLauncherCard: some View {
-        Button {
-            showUserTestingAgentSheet = true
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(MycoTheme.green.opacity(0.18))
-                        .frame(width: 42, height: 42)
-                    Image(systemName: "person.crop.circle.badge.checkmark")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(MycoTheme.green)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(store.t(nl: "AI Gebruikers Test Agent", en: "AI User Testing Agent"))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                        Text("\(MycoUserTestingAgent.shared.overallScore)%")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(MycoTheme.green)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(MycoTheme.green.opacity(0.15))
-                            .clipShape(Capsule())
-                    }
-                    Text(store.t(
-                        nl: "Test autonoom de hele app als echte kweker bij elke wijziging",
-                        en: "Autonomously tests entire app as real grower on every change"
-                    ))
-                    .font(.system(size: 11))
-                    .foregroundColor(MycoTheme.textSecondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(MycoTheme.textSecondary)
-            }
-            .padding(14)
-            .background(MycoTheme.card)
-            .cornerRadius(16)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(MycoTheme.green.opacity(0.3), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-    
     // MARK: - BEREIDINGSRECEPTEN & INGREDIËNTEN MANAGER
     private var modernPreparationRecipesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2096,6 +1610,7 @@ struct EditUserPresetSheetView: View {
 
 // MARK: - PREPARATION RECIPE ROW VIEW
 struct PreparationRecipeRowView: View {
+    @EnvironmentObject var store: MycoStore
     let recipe: PreparationRecipe
     let onSelect: () -> Void
     let onEdit: () -> Void
@@ -2105,7 +1620,7 @@ struct PreparationRecipeRowView: View {
         recipe.ingredients.map { ing in
             let isWhole = ing.amountPerBatch.truncatingRemainder(dividingBy: 1) == 0
             let num = isWhole ? String(format: "%.0f", ing.amountPerBatch) : String(format: "%.1f", ing.amountPerBatch)
-            return "\(ing.name) (\(num)\(ing.unit))"
+            return "\(ing.name) (\(num) \(store.localizeUnit(ing.unit)))"
         }.joined(separator: " • ")
     }
     
@@ -2123,7 +1638,7 @@ struct PreparationRecipeRowView: View {
                     
                     Spacer()
                     
-                    Text(recipe.category)
+                    Text(store.localizeRecipeCategory(recipe.category))
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(MycoTheme.green)
                         .padding(.horizontal, 6)
@@ -2154,12 +1669,12 @@ struct PreparationRecipeRowView: View {
                 
                 HStack(spacing: 12) {
                     if !recipe.containerName.isEmpty {
-                        Label(recipe.containerName, systemImage: "shippingbox")
+                        Label(store.localizePresetName(recipe.containerName), systemImage: "shippingbox")
                             .font(.system(size: 10))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
                     if !recipe.substrateName.isEmpty {
-                        Label(recipe.substrateName, systemImage: "leaf")
+                        Label(store.localizePresetName(recipe.substrateName), systemImage: "leaf")
                             .font(.system(size: 10))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
@@ -2302,7 +1817,7 @@ struct PreparationRecipeDetailSheetView: View {
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(.white)
                             Spacer()
-                            Text("\(checkedIngredients.count)/\(recipe.ingredients.count) gereed")
+                            Text(store.t(nl: "\(checkedIngredients.count)/\(recipe.ingredients.count) gereed", en: "\(checkedIngredients.count)/\(recipe.ingredients.count) ready"))
                                 .font(.caption.bold())
                                 .foregroundColor(checkedIngredients.count == recipe.ingredients.count ? MycoTheme.green : MycoTheme.textSecondary)
                         }
@@ -2340,7 +1855,7 @@ struct PreparationRecipeDetailSheetView: View {
                                                     .strikethrough(isChecked)
                                                 
                                                 if let sup = matchingSupply {
-                                                    Text("Voorraad: \(String(format: "%.1f", sup.quantity)) \(sup.unit)")
+                                                    Text(store.t(nl: "Voorraad: \(String(format: "%.1f", sup.quantity)) \(store.localizeUnit(sup.unit))", en: "Stock: \(String(format: "%.1f", sup.quantity)) \(store.localizeUnit(sup.unit))"))
                                                         .font(.system(size: 10))
                                                         .foregroundColor(sup.quantity < scaledAmount ? MycoTheme.red : MycoTheme.textSecondary)
                                                 }
@@ -2351,7 +1866,7 @@ struct PreparationRecipeDetailSheetView: View {
                                             let isWhole = scaledAmount.truncatingRemainder(dividingBy: 1) == 0
                                             let numStr = isWhole ? String(format: "%.0f", scaledAmount) : String(format: "%.1f", scaledAmount)
                                             
-                                            Text("\(numStr) \(ing.unit)")
+                                            Text("\(numStr) \(store.localizeUnit(ing.unit))")
                                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                                 .foregroundColor(isChecked ? MycoTheme.green : .white)
                                         }
@@ -2486,19 +2001,21 @@ struct PreparationRecipeDetailSheetView: View {
         for ing in recipe.ingredients {
             let scaled = ing.amountPerBatch * Double(batchMultiplier)
             let formattedAmount = String(format: scaled.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", scaled)
+            let localizedUnit = store.localizeUnit(ing.unit)
             ingredientsHTML += """
             <tr>
                 <td style='padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px;'>\(ing.name)</td>
-                <td style='padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; text-align: right; font-weight: bold; font-family: monospace;'>\(formattedAmount) \(ing.unit)</td>
+                <td style='padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; text-align: right; font-weight: bold; font-family: monospace;'>\(formattedAmount) \(localizedUnit)</td>
             </tr>
             """
         }
         
         var stepsHTML = ""
+        let stepWord = store.t(nl: "Stap", en: "Step")
         for (idx, step) in instructionSteps.enumerated() {
             stepsHTML += """
             <li style='margin-bottom: 8px; font-size: 13px; line-height: 1.5;'>
-                <strong>Stap \(idx + 1):</strong> \(step)
+                <strong>\(stepWord) \(idx + 1):</strong> \(step)
             </li>
             """
         }
@@ -2612,36 +2129,36 @@ struct PreparationRecipeDetailSheetView: View {
         </head>
         <body>
             <div class="header">
-                <div class="badge">\(recipe.category) • Schaal: \(batchMultiplier)x</div>
+                <div class="badge">\(store.localizeRecipeCategory(recipe.category)) • \(store.t(nl: "Schaal", en: "Scale")): \(batchMultiplier)x</div>
                 <div class="title">🔬 \(recipe.name)</div>
-                <div class="meta">MycoLabs Standaard Bereidingsprotocol (SOP) • Afgedrukt op \(Date().formatted(date: .long, time: .shortened))</div>
+                <div class="meta">\(store.t(nl: "MycoLabs Standaard Bereidingsprotocol (SOP) • Afgedrukt op", en: "MycoLabs Standard Operating Procedure (SOP) • Printed on")) \(Date().formatted(date: .long, time: .shortened))</div>
             </div>
             
             <div class="info-grid">
                 <div class="info-item">
-                    <div class="info-label">Doelfase</div>
-                    <div class="info-value">\(recipe.targetPhase.rawValue)</div>
+                    <div class="info-label">\(store.t(nl: "Doelfase", en: "Target Phase"))</div>
+                    <div class="info-value">\(recipe.targetPhase.localized(isEnglish: store.isEnglish))</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Aanbevolen Container</div>
-                    <div class="info-value">\(recipe.containerName.isEmpty ? "Geen specifieke container" : recipe.containerName)</div>
+                    <div class="info-label">\(store.t(nl: "Aanbevolen Container", en: "Recommended Container"))</div>
+                    <div class="info-value">\(recipe.containerName.isEmpty ? store.t(nl: "Geen specifieke container", en: "No specific container") : store.localizePresetName(recipe.containerName))</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Substraat Type</div>
-                    <div class="info-value">\(recipe.substrateName.isEmpty ? "Standaard Mix" : recipe.substrateName)</div>
+                    <div class="info-label">\(store.t(nl: "Substraat Type", en: "Substrate Type"))</div>
+                    <div class="info-value">\(recipe.substrateName.isEmpty ? store.t(nl: "Standaard Mix", en: "Standard Mix") : store.localizePresetName(recipe.substrateName))</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Spawn-to-Bulk Verhouding</div>
+                    <div class="info-label">\(store.t(nl: "Spawn-to-Bulk Verhouding", en: "Spawn-to-Bulk Ratio"))</div>
                     <div class="info-value">\(recipe.spawnToBulkRatio.isEmpty ? "1:2" : recipe.spawnToBulkRatio)</div>
                 </div>
             </div>
             
-            <h2>1. Benodigde Ingrediënten (\(batchMultiplier)x Batch)</h2>
+            <h2>1. \(store.t(nl: "Benodigde Ingrediënten", en: "Required Ingredients")) (\(batchMultiplier)x Batch)</h2>
             <table>
                 <thead>
                     <tr>
-                        <th>Ingrediënt</th>
-                        <th style="text-align: right;">Hoeveelheid</th>
+                        <th>\(store.t(nl: "Ingrediënt", en: "Ingredient"))</th>
+                        <th style="text-align: right;">\(store.t(nl: "Hoeveelheid", en: "Quantity"))</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -2650,11 +2167,11 @@ struct PreparationRecipeDetailSheetView: View {
             </table>
             
             <div class="sterilization-box">
-                <div style="font-weight: 700; font-size: 12px; color: #b45309; margin-bottom: 4px;">🔥 Sterilisatie & Afkoelrichtlijn</div>
-                <div style="font-size: 12px; color: #78350f;">\(recipe.sterilizationNotes.isEmpty ? "Standaard snelkookpan: 90 minuten @ 15 PSI (121°C). Minimaal 6-8 uur rustig laten afkoelen naar <25°C." : recipe.sterilizationNotes)</div>
+                <div style="font-weight: 700; font-size: 12px; color: #b45309; margin-bottom: 4px;">🔥 \(store.t(nl: "Sterilisatie & Afkoelrichtlijn", en: "Sterilization & Cooling Guideline"))</div>
+                <div style="font-size: 12px; color: #78350f;">\(recipe.sterilizationNotes.isEmpty ? store.t(nl: "Standaard snelkookpan: 90 minuten @ 15 PSI (121°C). Minimaal 6-8 uur rustig laten afkoelen naar <25°C.", en: "Standard pressure cooker: 90 minutes @ 15 PSI (121°C). Let cool slowly for at least 6-8 hours to <25°C.") : store.localizePresetNotes(recipe.sterilizationNotes))</div>
             </div>
             
-            <h2>2. Bereidingsprotocol Stap-voor-Stap</h2>
+            <h2>2. \(store.t(nl: "Bereidingsprotocol Stap-voor-Stap", en: "Step-by-Step Preparation Protocol"))</h2>
             <ol>
                 \(stepsHTML)
             </ol>
@@ -2700,23 +2217,28 @@ struct PreparationRecipeDetailSheetView: View {
                 )
                 store.db.timers.append(timer)
                 store.save()
-                store.startDynamicIslandTimer(label: recipe.name, totalMinutes: 90, notes: "15 PSI • +6u Afkoeling")
+                store.startDynamicIslandTimer(label: recipe.name, totalMinutes: 90, notes: store.t(nl: "15 PSI • +6u Afkoeling", en: "15 PSI • +6h Cooldown"))
                 startedTimer = true
+                
+                let sterilTitle = store.t(nl: "🔥 Sterilisatie Voltooid (90m)", en: "🔥 Sterilization Complete (90m)")
+                let sterilBody = store.t(nl: "'\(recipe.name)' is gesteriliseerd! Laat de potten/zakken afgesloten afkoelen.", en: "'\(recipe.name)' is sterilized! Let jars/bags cool down while sealed.")
+                let coolTitle = store.t(nl: "❄️ Substraat Veilig Afgekoeld (<25°C)", en: "❄️ Substrate Safely Cooled (<25°C)")
+                let coolBody = store.t(nl: "'\(recipe.name)' is afgekoeld naar kamertemperatuur. Je kunt nu veilig inoculeren/enten!", en: "'\(recipe.name)' has cooled to room temperature. You can now safely inoculate!")
                 
                 // Notifications: 1) 90m sterilisatie klaar, 2) 6u afkoelen klaar (<25°C)
                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
                     guard granted else { return }
                     let c1 = UNMutableNotificationContent()
-                    c1.title = "🔥 Sterilisatie Voltooid (90m)"
-                    c1.body = "'\(recipe.name)' is gesteriliseerd! Laat de potten/zakken afgesloten afkoelen."
+                    c1.title = sterilTitle
+                    c1.body = sterilBody
                     c1.sound = .default
                     let trig1 = UNTimeIntervalNotificationTrigger(timeInterval: 90 * 60, repeats: false)
                     let req1 = UNNotificationRequest(identifier: timer.id.uuidString + "-sterilized", content: c1, trigger: trig1)
                     UNUserNotificationCenter.current().add(req1)
                     
                     let c2 = UNMutableNotificationContent()
-                    c2.title = "❄️ Substraat Veilig Afgekoeld (<25°C)"
-                    c2.body = "'\(recipe.name)' is afgekoeld naar kamertemperatuur. Je kunt nu veilig inoculeren/enten!"
+                    c2.title = coolTitle
+                    c2.body = coolBody
                     c2.sound = .default
                     let trig2 = UNTimeIntervalNotificationTrigger(timeInterval: (90 * 60) + (6 * 3600), repeats: false)
                     let req2 = UNNotificationRequest(identifier: timer.id.uuidString + "-cooldown", content: c2, trigger: trig2)
@@ -2778,7 +2300,7 @@ struct AddPreparationRecipeSheetView: View {
                     
                     Picker(store.t(nl: "Categorie", en: "Category"), selection: $category) {
                         ForEach(commonCategories, id: \.self) { c in
-                            Text(c).tag(c)
+                            Text(store.localizeRecipeCategory(c)).tag(c)
                         }
                     }
                     if category == "Anders / Zelf typen..." {
@@ -2816,7 +2338,7 @@ struct AddPreparationRecipeSheetView: View {
                     HStack {
                         TextField(store.t(nl: "Drooggewicht in gram (bijv. 650)", en: "Dry weight in grams (e.g. 650)"), text: $dryWeightText)
                             .keyboardType(.decimalPad)
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
                 }
@@ -2827,7 +2349,7 @@ struct AddPreparationRecipeSheetView: View {
                         Picker(store.t(nl: "Kies Sterilisatie Preset", en: "Choose Sterilization Preset"), selection: $sterilizationNotes) {
                             Text(store.t(nl: "Handmatig / Geen", en: "Manual / None")).tag("")
                             ForEach(sterilizations) { s in
-                                Text("\(s.name) (\(s.durationMinutes)m - \(s.pressureOrNotes))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
+                                Text("\(store.localizePresetName(s.name)) (\(s.durationMinutes)m - \(store.localizePresetNotes(s.pressureOrNotes)))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
                             }
                         }
                     }
@@ -2857,7 +2379,7 @@ struct AddPreparationRecipeSheetView: View {
                                     }
                                 }
                                 Spacer()
-                                Text("\(String(format: ing.amountPerBatch.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", ing.amountPerBatch)) \(ing.unit)")
+                                Text("\(String(format: ing.amountPerBatch.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", ing.amountPerBatch)) \(store.localizeUnit(ing.unit))")
                                     .font(.system(.subheadline, design: .monospaced).bold())
                                     .foregroundColor(MycoTheme.textPrimary)
                                 
@@ -2889,8 +2411,8 @@ struct AddPreparationRecipeSheetView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .frame(maxWidth: 140)
                             
-                            Picker("Eenheid", selection: $newIngUnit) {
-                                ForEach(commonUnits, id: \.self) { u in Text(u).tag(u) }
+                            Picker(store.t(nl: "Eenheid", en: "Unit"), selection: $newIngUnit) {
+                                ForEach(commonUnits, id: \.self) { u in Text(store.localizeUnit(u)).tag(u) }
                             }
                             .pickerStyle(.menu)
                         }
@@ -2899,7 +2421,7 @@ struct AddPreparationRecipeSheetView: View {
                             Picker(store.t(nl: "Koppel aan labvoorraad (optioneel)", en: "Link to lab supply (optional)"), selection: $newIngLinkedSupplyID) {
                                 Text(store.t(nl: "Geen koppeling / automatisch zoeken", en: "No link / auto-match")).tag(UUID?.none)
                                 ForEach(store.db.supplies) { s in
-                                    Text("\(s.name) (\(s.unit))").tag(UUID?.some(s.id))
+                                    Text("\(s.name) (\(store.localizeUnit(s.unit)))").tag(UUID?.some(s.id))
                                 }
                             }
                             .pickerStyle(.menu)
@@ -3049,7 +2571,7 @@ struct EditPreparationRecipeSheetView: View {
                     
                     Picker(store.t(nl: "Categorie", en: "Category"), selection: $category) {
                         ForEach(commonCategories, id: \.self) { c in
-                            Text(c).tag(c)
+                            Text(store.localizeRecipeCategory(c)).tag(c)
                         }
                     }
                     if category == "Anders / Zelf typen..." {
@@ -3087,7 +2609,7 @@ struct EditPreparationRecipeSheetView: View {
                     HStack {
                         TextField(store.t(nl: "Drooggewicht in gram (voor BE%)", en: "Dry weight in grams (for BE%)"), text: $dryWeightText)
                             .keyboardType(.decimalPad)
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
                 }
@@ -3098,7 +2620,7 @@ struct EditPreparationRecipeSheetView: View {
                         Picker(store.t(nl: "Kies Sterilisatie Preset", en: "Choose Sterilization Preset"), selection: $sterilizationNotes) {
                             Text(store.t(nl: "Handmatig / Geen", en: "Manual / None")).tag("")
                             ForEach(sterilizations) { s in
-                                Text("\(s.name) (\(s.durationMinutes)m - \(s.pressureOrNotes))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
+                                Text("\(store.localizePresetName(s.name)) (\(s.durationMinutes)m - \(store.localizePresetNotes(s.pressureOrNotes)))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
                             }
                         }
                     }

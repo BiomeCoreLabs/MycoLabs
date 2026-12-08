@@ -168,6 +168,7 @@ public import Combine
     }
     // Apple ID Authentication State
     @Published public var appleUser: AppleUserProfile? = nil
+    @Published public var showCloudBackupPicker: Bool = false
     
     public var isAppleLoggedIn: Bool {
         return appleUser != nil
@@ -183,6 +184,14 @@ public import Combine
         syncCloudData(force: true)
         MycoSyncManager.shared.sendSyncPayload(reason: "apple_user_login")
         MycoSyncManager.shared.requestSyncFromConnectedPeers()
+        
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self = self else { return }
+            let backups = self.listAvailableBackups()
+            if !backups.isEmpty {
+                self.showCloudBackupPicker = true
+            }
+        }
     }
     
     public func signOutApple() {
@@ -218,6 +227,19 @@ public import Combine
     @Published var piHubLogs: [PiHubLogEntry] = []
     @Published var isSyncingPiHub: Bool = false
     @Published var piHubStatusOnline: Bool = true
+    @Published var lastSuccessfulHubIP: String? = nil
+    @Published var activeHubRouteType: String = "Local Wi-Fi"
+    
+    @MainActor
+    func recordHubEndpointSuccess(ip: String) {
+        self.piHubStatusOnline = true
+        self.lastSuccessfulHubIP = ip
+        if ip.starts(with: "100.") {
+            self.activeHubRouteType = "Tailscale Mesh (\(ip))"
+        } else {
+            self.activeHubRouteType = t(nl: "Lokaal Wi-Fi (\(ip))", en: "Local Wi-Fi (\(ip))")
+        }
+    }
     
     // Pi Central Server Database State (Raspberry Pi as Main & Server)
     @Published var piServerDbLastSync: Date? = nil
@@ -433,6 +455,8 @@ public import Combine
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             Task { @MainActor [weak self] in
                 await self?.syncCentralDatabaseWithPi()
+                _ = self?.ensureCleanroomAccessCode(autoGenerateIfMissing: true)
+                await self?.syncCleanroomAccessCodeToPi()
                 await self?.syncDevicesFromPiHub()
             }
         }
@@ -445,6 +469,8 @@ public import Combine
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.syncCentralDatabaseWithPi()
+                _ = self?.ensureCleanroomAccessCode(autoGenerateIfMissing: true)
+                await self?.syncCleanroomAccessCodeToPi()
                 await self?.syncDevicesFromPiHub()
             }
         }
@@ -804,24 +830,28 @@ public import Combine
             case .culinary:
                 db.strains = [
                     StrainModel(
-                        name: "Lion's Mane (Pruikzwam)",
+                        name: isEnglish ? "Lion's Mane" : "Lion's Mane (Pruikzwam)",
                         skuCode: "LM",
                         species: "Hericium erinaceus",
                         mushroomType: .medicinal,
                         colonizationSpeed: .moderate,
                         difficulty: .intermediate,
                         potencyMultiplier: 0.0,
-                        notes: "Culinair en medicinaal geroemde stekelzwam. Vormt dichte witte trossen met warrige stekels. Groeit geweldig op hardhout zaagsel of Master's Mix."
+                        notes: isEnglish
+                            ? "Renowned culinary and medicinal tooth fungus. Forms dense white cascading clusters. Thrives on hardwood sawdust or Master's Mix."
+                            : "Culinair en medicinaal geroemde stekelzwam. Vormt dichte witte trossen met warrige stekels. Groeit geweldig op hardhout zaagsel of Master's Mix."
                     ),
                     StrainModel(
-                        name: "Blauwe Oesterzwam",
+                        name: isEnglish ? "Blue Oyster" : "Blauwe Oesterzwam",
                         skuCode: "PO",
                         species: "Pleurotus ostreatus",
                         mushroomType: .culinary,
                         colonizationSpeed: .fast,
                         difficulty: .beginner,
                         potencyMultiplier: 0.0,
-                        notes: "Enorm snelle en agressieve kolonisator op stro en hout. Vormt prachtige blauwgrijze trossen binnen 10 tot 14 dagen."
+                        notes: isEnglish
+                            ? "Very fast and aggressive colonizer on straw and hardwood. Produces rich blue-gray clusters within 10 to 14 days."
+                            : "Enorm snelle en agressieve kolonisator op stro en hout. Vormt prachtige blauwgrijze trossen binnen 10 tot 14 dagen."
                     ),
                     StrainModel(
                         name: "Shiitake",
@@ -831,83 +861,99 @@ public import Combine
                         colonizationSpeed: .slow,
                         difficulty: .intermediate,
                         potencyMultiplier: 0.0,
-                        notes: "Aromatische umami-zwam. Groeit traag op hardhout zaagsel met zemelen maar levert stevige, vlezige hoeden."
+                        notes: isEnglish
+                            ? "Aromatic umami mushroom. Colonizes slowly on supplemented hardwood sawdust but yields firm, meaty caps."
+                            : "Aromatische umami-zwam. Groeit traag op hardhout zaagsel met zemelen maar levert stevige, vlezige hoeden."
                     )
                 ]
             case .active:
                 db.strains = [
                     StrainModel(
-                        name: "Koningsoesterzwam (King Oyster)",
+                        name: isEnglish ? "King Oyster" : "Koningsoesterzwam (King Oyster)",
                         skuCode: "KO-ERY",
                         species: "Pleurotus eryngii",
                         mushroomType: .culinary,
                         colonizationSpeed: .fast,
                         difficulty: .beginner,
                         potencyMultiplier: 1.0,
-                        notes: "Stevige, vlezige steel met een nootachtige umami-smaak. Uitstekend bestand tegen wisselende temperaturen."
+                        notes: isEnglish
+                            ? "Thick, meaty stem with a nutty umami flavor. Highly resilient to moderate temperature fluctuations."
+                            : "Stevige, vlezige steel met een nootachtige umami-smaak. Uitstekend bestand tegen wisselende temperaturen."
                     ),
                     StrainModel(
-                        name: "Shiitake (Japanse Eikenzwam)",
+                        name: isEnglish ? "Shiitake (Oak Mushroom)" : "Shiitake (Japanse Eikenzwam)",
                         skuCode: "SHI-75",
                         species: "Lentinula edodes",
                         mushroomType: .culinary,
                         colonizationSpeed: .moderate,
                         difficulty: .intermediate,
                         potencyMultiplier: 1.2,
-                        notes: "Traditionele kweeksoort op hardhoutzaagsel. Vormt karakteristieke diepbruine gebarsten hoeden."
+                        notes: isEnglish
+                            ? "Traditional gourmet cultivar on hardwood sawdust. Develops characteristic deep-brown cracked caps."
+                            : "Traditionele kweeksoort op hardhoutzaagsel. Vormt karakteristieke diepbruine gebarsten hoeden."
                     ),
                     StrainModel(
-                        name: "Reishi (Glimmende Lakzwam)",
+                        name: isEnglish ? "Reishi (Lingzhi)" : "Reishi (Glimmende Lakzwam)",
                         skuCode: "REI-MED",
                         species: "Ganoderma lucidum",
                         mushroomType: .medicinal,
                         colonizationSpeed: .moderate,
                         difficulty: .intermediate,
                         potencyMultiplier: 1.5,
-                        notes: "Beroemde medicinale soort met glanzende waaiervormige vruchtlichamen. Rijk aan bèta-glucanen en triterpenen."
+                        notes: isEnglish
+                            ? "Famous medicinal polypore with glossy fan-shaped fruiting bodies. Rich in beta-glucans and triterpenes."
+                            : "Beroemde medicinale soort met glanzende waaiervormige vruchtlichamen. Rijk aan bèta-glucanen en triterpenen."
                     )
                 ]
             case .allRound, .clean:
                 db.strains = [
                     StrainModel(
-                        name: "Blauwe Oesterzwam",
+                        name: isEnglish ? "Blue Oyster" : "Blauwe Oesterzwam",
                         skuCode: "PO-BLUE",
                         species: "Pleurotus ostreatus",
                         mushroomType: .culinary,
                         colonizationSpeed: .fast,
                         difficulty: .beginner,
                         potencyMultiplier: 1.0,
-                        notes: "Zeer snelle en robuuste kweeksoort. Vormt dichte trossen blauw-grijze hoeden op zaagsel of stro."
+                        notes: isEnglish
+                            ? "Fast and robust cultivar. Forms dense clusters of blue-gray caps on sawdust or pasteurized straw."
+                            : "Zeer snelle en robuuste kweeksoort. Vormt dichte trossen blauw-grijze hoeden op zaagsel of stro."
                     ),
                     StrainModel(
-                        name: "Lion's Mane (Pruikzwam)",
+                        name: isEnglish ? "Lion's Mane" : "Lion's Mane (Pruikzwam)",
                         skuCode: "LM-MED",
                         species: "Hericium erinaceus",
                         mushroomType: .medicinal,
                         colonizationSpeed: .moderate,
                         difficulty: .intermediate,
                         potencyMultiplier: 1.2,
-                        notes: "Populaire culinaire en noötropische soort met dichte witte pegels. Uitstekende smaak en textuur."
+                        notes: isEnglish
+                            ? "Popular culinary and nootropic species with dense white spines. Exceptional flavor and texture."
+                            : "Populaire culinaire en noötropische soort met dichte witte pegels. Uitstekende smaak en textuur."
                     ),
                     StrainModel(
-                        name: "Gele Oesterzwam",
+                        name: isEnglish ? "Golden Oyster" : "Gele Oesterzwam",
                         skuCode: "PO-GOLD",
                         species: "Pleurotus citrinopileatus",
                         mushroomType: .culinary,
                         colonizationSpeed: .fast,
                         difficulty: .beginner,
                         potencyMultiplier: 1.0,
-                        notes: "Sierlijke goudgele clusters. Agressieve myceliumgroei bij warme kamertemperatuur."
+                        notes: isEnglish
+                            ? "Vibrant golden-yellow clusters. Aggressive mycelial growth at warm room temperatures."
+                            : "Sierlijke goudgele clusters. Agressieve myceliumgroei bij warme kamertemperatuur."
                     ),
                     StrainModel(
-                        name: "Shiitake (Eikenzwam)",
+                        name: isEnglish ? "Shiitake" : "Shiitake (Eikenzwam)",
                         skuCode: "SHI-75",
                         species: "Lentinula edodes",
                         mushroomType: .culinary,
                         colonizationSpeed: .moderate,
                         difficulty: .intermediate,
                         potencyMultiplier: 1.2,
-                        notes: "Klassieke gourmet soort voor hardhoutzaagsel met karakteristieke umami-smaak."
+                        notes: isEnglish
+                            ? "Classic gourmet species for hardwood sawdust with rich, savory umami character."
+                            : "Klassieke gourmet soort voor hardhoutzaagsel met karakteristieke umami-smaak."
                     )
                 ]
             }
@@ -1028,7 +1074,9 @@ public import Combine
             colonizationSpeed: .fast,
             difficulty: .beginner,
             potencyMultiplier: 0.0,
-            notes: "Snelgroeiende, productieve soort op hardhout en gepasteuriseerd stro. Vormt dichte blauwgrijze trossen."
+            notes: isEnglish
+                ? "Fast-growing, productive cultivar on hardwood and pasteurized straw. Forms dense blue-gray clusters."
+                : "Snelgroeiende, productieve soort op hardhout en gepasteuriseerd stro. Vormt dichte blauwgrijze trossen."
         )
         let lionsMane = StrainModel(
             name: isEnglish ? "Lion's Mane" : "Lion's Mane (Pruikzwam)",
@@ -1038,7 +1086,9 @@ public import Combine
             colonizationSpeed: .moderate,
             difficulty: .intermediate,
             potencyMultiplier: 0.0,
-            notes: "Gewaardeerde medicinale en culinaire soort. Vormt dichte witte pegels met fijne stekels op Master's Mix."
+            notes: isEnglish
+                ? "Prized medicinal and culinary species. Forms dense white pom-poms with fine spines on Master's Mix."
+                : "Gewaardeerde medicinale en culinaire soort. Vormt dichte witte pegels met fijne stekels op Master's Mix."
         )
         let goldenOyster = StrainModel(
             name: isEnglish ? "Golden Oyster" : "Gele Oesterzwam",
@@ -1048,7 +1098,9 @@ public import Combine
             colonizationSpeed: .fast,
             difficulty: .beginner,
             potencyMultiplier: 0.0,
-            notes: "Prachtige goudgele hoedjes. Groeit agressief bij 22-26°C en vereist voldoende verse luchtverversing."
+            notes: isEnglish
+                ? "Vibrant golden-yellow caps. Grows aggressively at 22-26°C and requires generous fresh air exchange."
+                : "Prachtige goudgele hoedjes. Groeit agressief bij 22-26°C en vereist voldoende verse luchtverversing."
         )
         db.strains = [blueOyster, lionsMane, goldenOyster]
         
@@ -1586,6 +1638,167 @@ public import Combine
         save()
     }
     
+    @discardableResult
+    public func createBackupSnapshot(label: String? = nil) -> (success: Bool, message: String, snapshot: MycoBackupSnapshot?) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        guard let data = try? encoder.encode(db) else {
+            return (false, t(nl: "Kan database niet coderen naar JSON.", en: "Cannot encode database to JSON."), nil)
+        }
+        
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HHmm"
+        let timestamp = formatter.string(from: Date())
+        
+        let deviceNameClean = UIDevice.current.name.replacingOccurrences(of: "[^a-zA-Z0-9]", with: "_", options: .regularExpression)
+        let customTag = label?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "[^a-zA-Z0-9]", with: "_", options: .regularExpression) ?? ""
+        let tagPart = customTag.isEmpty ? "" : "_\(customTag)"
+        let filename = "MycoLab_\(deviceNameClean)\(tagPart)_\(timestamp).json"
+        
+        let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let backupsDir = docsDir.appendingPathComponent("Backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+        
+        let targetURL = backupsDir.appendingPathComponent(filename)
+        let latestURL = docsDir.appendingPathComponent("MycoLab_Laatste_iCloud_Backup.json")
+        
+        try? data.write(to: targetURL, options: .atomic)
+        try? data.write(to: latestURL, options: .atomic)
+        
+        if let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.mycolab.app") {
+            let groupBackups = groupURL.appendingPathComponent("Backups", isDirectory: true)
+            try? FileManager.default.createDirectory(at: groupBackups, withIntermediateDirectories: true)
+            try? data.write(to: groupBackups.appendingPathComponent(filename), options: .atomic)
+            try? data.write(to: groupURL.appendingPathComponent("MycoLab_Laatste_iCloud_Backup.json"), options: .atomic)
+        }
+        
+        if let ubiquityURL = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
+            let ubiquityDocs = ubiquityURL.appendingPathComponent("Documents/Backups", isDirectory: true)
+            try? FileManager.default.createDirectory(at: ubiquityDocs, withIntermediateDirectories: true)
+            try? data.write(to: ubiquityDocs.appendingPathComponent(filename), options: .atomic)
+            try? data.write(to: ubiquityURL.appendingPathComponent("Documents/MycoLab_Laatste_iCloud_Backup.json"), options: .atomic)
+        }
+        
+        if let cloudPayload = MycoSyncManager.shared.exportLightweightJSON(from: db) {
+            MycoKVS.set(cloudPayload, forKey: "MycoLabFullBackupPayload")
+            MycoKVS.set(Date().timeIntervalSince1970, forKey: "MycoLabCloudTimestamp")
+            MycoKVS.synchronize()
+        }
+        
+        let snap = MycoBackupSnapshot(
+            filename: filename,
+            url: targetURL,
+            deviceOrigin: UIDevice.current.name,
+            date: Date(),
+            projectsCount: db.projects.count,
+            devicesCount: db.smartDevices.count,
+            strainsCount: db.strains.count,
+            suppliesCount: db.supplies.count,
+            hasTuya: !db.environmentConfig.tuyaApiKey.isEmpty,
+            isCloud: true,
+            sizeBytes: Int64(data.count)
+        )
+        return (true, t(nl: "Snapshot succesvol opgeslagen!", en: "Snapshot successfully saved!"), snap)
+    }
+
+    public func listAvailableBackups() -> [MycoBackupSnapshot] {
+        var results: [MycoBackupSnapshot] = []
+        var visitedFilenames = Set<String>()
+        let decoder = JSONDecoder()
+        
+        var searchDirs: [URL] = []
+        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            searchDirs.append(docs)
+            searchDirs.append(docs.appendingPathComponent("Backups", isDirectory: true))
+        }
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.mycolab.app") {
+            searchDirs.append(group)
+            searchDirs.append(group.appendingPathComponent("Backups", isDirectory: true))
+        }
+        if let ubi = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
+            searchDirs.append(ubi.appendingPathComponent("Documents", isDirectory: true))
+            searchDirs.append(ubi.appendingPathComponent("Documents/Backups", isDirectory: true))
+        }
+        
+        #if targetEnvironment(macCatalyst)
+        if let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            searchDirs.append(appSup)
+        }
+        #endif
+        
+        for dir in searchDirs {
+            guard FileManager.default.fileExists(atPath: dir.path) else { continue }
+            guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { continue }
+            
+            for file in files where file.pathExtension.lowercased() == "json" {
+                let name = file.lastPathComponent
+                guard name.hasPrefix("MycoLab") || name.hasPrefix("mycolab") else { continue }
+                guard !visitedFilenames.contains(name) else { continue }
+                visitedFilenames.insert(name)
+                
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let decrypted = MycoSecurityVault.decryptIfEncrypted(data)
+                guard let dbParsed = try? decoder.decode(AppDatabase.self, from: decrypted) else { continue }
+                
+                let resourceVals = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                let modDate = resourceVals?.contentModificationDate ?? Date()
+                let sizeBytes = Int64(resourceVals?.fileSize ?? data.count)
+                
+                var origin = UIDevice.current.name
+                let lowerName = name.lowercased()
+                if lowerName.contains("iphone") {
+                    origin = "iPhone"
+                } else if lowerName.contains("mac") {
+                    origin = "Mac"
+                } else if lowerName.contains("ipad") {
+                    origin = "iPad"
+                } else if file.path.contains("Ubiquity") || file.path.contains("Mobile Documents") {
+                    origin = "iCloud Kluis"
+                }
+                
+                results.append(MycoBackupSnapshot(
+                    filename: name,
+                    url: file,
+                    deviceOrigin: origin,
+                    date: modDate,
+                    projectsCount: dbParsed.projects.count,
+                    devicesCount: dbParsed.smartDevices.count,
+                    strainsCount: dbParsed.strains.count,
+                    suppliesCount: dbParsed.supplies.count,
+                    hasTuya: !dbParsed.environmentConfig.tuyaApiKey.isEmpty,
+                    isCloud: file.path.contains("Ubiquity") || file.path.contains("group.com.mycolab.app"),
+                    sizeBytes: sizeBytes
+                ))
+            }
+        }
+        return results.sorted { $0.date > $1.date }
+    }
+
+    public func restoreSpecificBackup(snapshot: MycoBackupSnapshot, replaceAll: Bool) -> (success: Bool, message: String) {
+        guard let data = try? Data(contentsOf: snapshot.url) else {
+            return (false, t(nl: "Kan bestand niet lezen van schijf.", en: "Cannot read file from disk."))
+        }
+        let decrypted = MycoSecurityVault.decryptIfEncrypted(data)
+        let decoder = JSONDecoder()
+        guard let restored = try? decoder.decode(AppDatabase.self, from: decrypted) else {
+            return (false, t(nl: "Back-upbestand is ongeldig.", en: "Backup file is invalid."))
+        }
+        
+        if replaceAll {
+            self.db = restored
+            self.saveImmediately()
+            MycoSyncManager.shared.sendSyncPayload(reason: "snapshot_restored_full")
+            MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "snapshot_restored_full")
+            return (true, t(nl: "Back-up volledig hersteld! (\(restored.projects.count) projecten, \(restored.smartDevices.count) apparaten).", en: "Backup fully restored! (\(restored.projects.count) projects, \(restored.smartDevices.count) devices)."))
+        } else {
+            let changes = MycoSyncManager.shared.mergeIncomingDatabase(restored, appleUser: self.appleUser)
+            self.saveImmediately()
+            MycoSyncManager.shared.sendSyncPayload(reason: "snapshot_merged")
+            MycoSyncManager.shared.syncSmartDevicesToPeersAndCloud(reason: "snapshot_merged")
+            return (true, t(nl: "\(changes) wijzigingen samengevoegd vanuit back-up.", en: "\(changes) changes merged from backup."))
+        }
+    }
+
     func resetAllData() {
         CoreDataManager.shared.resetData()
         self.db = AppDatabase()
@@ -1674,6 +1887,25 @@ public import Combine
             if type.contains("Kloon") || type.contains("Weefsel") { return "Tissue Clone" }
             if type.contains("Anders") || type.contains("Zelf typen") { return "Other / Type manually..." }
             return type
+        }
+    }
+    
+    func localizeCultureMedia(_ media: String) -> String {
+        guard isEnglish else { return media }
+        let presetLocalized = localizePresetName(media)
+        if presetLocalized != media { return presetLocalized }
+        switch media {
+        case "Wateragar", "Water Agar": return "Water Agar"
+        case "Mout Extract Agar (MEA)", "Mout Extract Agar": return "Malt Extract Agar (MEA)"
+        case "Aardappel Dextrose Agar (PDA)": return "Potato Dextrose Agar (PDA)"
+        case "Honingwater (4%)", "Honingwater LC (4%)": return "Honey Water LC (4%)"
+        case "Dextrose / Karo LC (4%)": return "Dextrose / Karo LC (4%)"
+        case "Roggegraan", "Rogge Graan": return "Rye Grain"
+        case "Haver", "Havergraan": return "Oat Grain"
+        case "Gierst": return "Millet"
+        case "Standaard media": return "Standard media"
+        case "Anders / Zelf typen...": return "Other / Type manually..."
+        default: return media
         }
     }
     
@@ -1807,16 +2039,38 @@ public import Combine
         guard isEnglish else { return action }
         switch action {
         case "Meting": return "Measurement"
-        case "Schudden / Break & Shake": return "Break & Shake"
+        case "Inspectie": return "Inspection"
+        case "Kolonisatie Update": return "Colonization Update"
+        case "Contaminatie Check": return "Contamination Check"
+        case "Sterilisatie": return "Sterilization"
+        case "Enten / Inoculatie", "Inoculatie", "Inoculatie / Enting": return "Inoculation"
+        case "Subcultuur / Transfer": return "Subculture / Transfer"
+        case "Schudden / Break & Shake", "Break & Shake (Schudden)": return "Break & Shake"
+        case "🫧 Break and Shake": return "🫧 Break and Shake"
         case "Naar Bulk Overgezet": return "Spawn to Bulk"
+        case "Spawn naar Bulk Substraat": return "Spawn to Bulk Substrate"
         case "Naar Vruchtfase Gezet": return "Moved to Fruiting"
         case "FAE (Luchten)": return "FAE (Fresh Air)"
+        case "FAE (Ventileren)": return "FAE (Ventilation)"
+        case "🌬️ FAE / Ventilatie": return "🌬️ FAE / Ventilation"
         case "Mist (Sproeien)": return "Mist (Spray)"
-        case "Pins Gevonden": return "Pins Sighted"
+        case "Mist (Bevochtigen)": return "Mist (Humidify)"
+        case "💧 Bevochtiging / Nevelen": return "💧 Misting / Humidifying"
+        case "Pins Gevonden", "Pins Gespot": return "Pins Spotted"
+        case "Eerste Pins Zichtbaar": return "First Pins Visible"
+        case "🌱 Pins Gespot": return "🌱 Pins Spotted"
+        case "🍄 Primordia Waargenomen": return "🍄 Primordia Observed"
+        case "Dunking / Hydratatie": return "Dunking / Hydration"
         case "Oogst Binnengehaald": return "Harvested"
         case "Besmetting / Afvoer": return "Contamination / Disposed"
+        case "Contaminatie Gevonden": return "Contamination Found"
+        case "⚠️ Quarantaine / Check": return "⚠️ Quarantine / Check"
+        case "Substraat Pasteurisatie": return "Substrate Pasteurization"
         case "Opmerking / Foto": return "Note / Photo"
+        case "Omgevingscheck / Notitie": return "Env Check / Note"
         case "API Simulatie Test": return "API Simulation Test"
+        case "Aangepaste Actie": return "Custom Action"
+        case "Anders / Zelf typen...": return "Other / Type manually..."
         default: return action
         }
     }
@@ -1846,8 +2100,106 @@ public import Combine
         case "Lab Gereedschap (Scalpel, Entnaald, Parafilm)": return "Lab Tools (Scalpel, Inoculation Loop, Parafilm)"
         case "Desinfectie & Hygiëne (IPA 70%, Handschoenen, Bleek)": return "Disinfection & Hygiene (IPA 70%, Gloves, Bleach)"
         case "Klimaat & Elektronica (Warmtemat, Sensoren)": return "Climate & Electronics (Heat Mat, Sensors)"
+        case "Substraat": return "Substrate"
+        case "Graan & Broed": return "Grain & Spawn"
+        case "Steriel Materiaal": return "Sterile Supplies"
         case "Anders / Zelf typen...": return "Other / Type manually..."
         default: return cat
+        }
+    }
+
+    func localizeStorageMethod(_ method: String) -> String {
+        guard isEnglish else { return method }
+        switch method {
+        case "Weckpot": return "Mason Jar"
+        case "Weckpot (Vacuüm + Silica)": return "Mason Jar (Vacuum + Silica)"
+        case "Mason Jar + Silica": return "Mason Jar + Silica"
+        case "Vacuüm geseald + Silica": return "Vacuum Sealed + Silica"
+        case "Mylar Zak + Zuurstofabsorbeerder": return "Mylar Bag + Oxygen Absorber"
+        case "Diepvries (-20°C) luchtdicht": return "Freezer (-20°C) Airtight"
+        case "Luchtdichte Pot + Silica": return "Airtight Jar + Silica"
+        case "Mylar Zak (Geseald)": return "Mylar Bag (Sealed)"
+        case "Vacuümzak": return "Vacuum Bag"
+        case "Vacuümzak (Donker)": return "Vacuum Bag (Dark)"
+        case "Donkere Glazen Fles", "Donkere Glazen Pot": return "Dark Glass Jar"
+        case "Diepvries (-18°C)": return "Freezer (-18°C)"
+        case "Blauwe Honing (Blue Honey)": return "Blue Honey"
+        case "Capsules (Microdosing)": return "Capsules (Microdosing)"
+        case "Eigen Bewaarwijze": return "Custom Storage Method"
+        case "Anders / Zelf typen...": return "Other / Type manually..."
+        default:
+            if method.contains("Weckpot") { return method.replacingOccurrences(of: "Weckpot", with: "Mason Jar").replacingOccurrences(of: "Vacuüm", with: "Vacuum") }
+            if method.contains("Luchtdichte Pot") { return method.replacingOccurrences(of: "Luchtdichte Pot", with: "Airtight Jar") }
+            if method.contains("Mylar Zak") { return "Mylar Bag (Sealed)" }
+            if method.contains("Donkere Glazen") { return "Dark Glass Jar" }
+            if method.contains("Diepvries") { return "Freezer (-18°C)" }
+            if method.contains("Blauwe Honing") { return "Blue Honey" }
+            return method
+        }
+    }
+
+    func localizeUnit(_ unit: String) -> String {
+        guard isEnglish else { return unit }
+        switch unit {
+        case "gram": return "grams"
+        case "gram (1 blok)": return "grams (1 block)"
+        case "gram (ca. 2.0L / ~8 koppen)": return "grams (approx. 2.0L / ~8 cups)"
+        case "gram (ca. 4 el)": return "grams (approx. 4 tbsp)"
+        case "stuks": return "pcs"
+        case "liter": return "liters"
+        case "rollen": return "rolls"
+        case "zakken": return "bags"
+        case "flessen": return "bottles"
+        case "potten": return "jars"
+        case "blokken": return "blocks"
+        case "dozen": return "boxes"
+        case "spuiten": return "syringes"
+        case "platen": return "plates"
+        case "eenheid": return "unit"
+        case "Anders / Zelf typen...": return "Other / Type manually..."
+        default: return unit
+        }
+    }
+
+    func localizeRecipeCategory(_ cat: String) -> String {
+        guard isEnglish else { return cat }
+        switch cat {
+        case "Substraat", "Substraat Recept": return "Substrate"
+        case "Substraat & Bulk": return "Substrate & Bulk"
+        case "Graan & Broed": return "Grain & Spawn"
+        case "Graanbroed (Spawn)": return "Grain Spawn"
+        case "Agar & Media": return "Agar & Media"
+        case "Agar Voedingsbodem": return "Agar Media"
+        case "Vloeibare Cultuur (LC)", "LC / Vloeibare Cultuur": return "Liquid Culture (LC)"
+        case "Vloeibaar Medium": return "Liquid Medium"
+        case "Zaagsel & Hout": return "Sawdust & Wood"
+        case "Hardhout / Masters Mix": return "Hardwood / Masters Mix"
+        case "Anders / Zelf typen...": return "Other / Type manually..."
+        case "Overig": return "Other"
+        default: return cat
+        }
+    }
+
+    func localizeProjectTag(_ tag: String) -> String {
+        guard isEnglish else { return tag }
+        switch tag {
+        case "Eerste Flush": return "First Flush"
+        case "Optimaal": return "Optimal"
+        case "Kolonisatie": return "Colonization"
+        case "Gezond": return "Healthy"
+        case "Graanbroed": return "Grain Spawn"
+        case "Steriel": return "Sterile"
+        case "Prioriteit": return "Priority"
+        case "Hoge Opbrengst": return "High Yield"
+        case "Moederlijn": return "Master Line"
+        case "Klonen": return "Cloning"
+        case "Contaminatie Risico": return "Contamination Risk"
+        case "🫧 B&S Uitgevoerd": return "🫧 B&S Done"
+        case "🌱 Pins Gespot": return "🌱 Pins Spotted"
+        case "⚠️ Quarantaine": return "⚠️ Quarantine"
+        case "🔬 Kloon Kandidaat": return "🔬 Clone Candidate"
+        case "⭐ Favoriet": return "⭐ Favorite"
+        default: return tag
         }
     }
     
@@ -1872,11 +2224,14 @@ public import Combine
         // Start iOS System Live Activity if available
         if #available(iOS 16.2, *) {
             #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
-            let attr = LabLiveActivityAttributes(timerName: label, category: "Sterilization")
+            let attr = LabLiveActivityAttributes(
+                timerName: label,
+                category: isEnglish ? "Sterilization" : "Sterilisatie"
+            )
             let initialContent = LabLiveActivityAttributes.ContentState(
                 remainingSeconds: totalSecs,
                 totalSeconds: totalSecs,
-                phaseTitle: "Sterilizing",
+                phaseTitle: isEnglish ? "Sterilizing" : "Steriliseren",
                 pressureOrNotes: notes
             )
             do {
@@ -2065,9 +2420,9 @@ public import Combine
                     overrideMinutes = 240.0
                 } else if devType == "Humidifier" || devType == "ExhaustFan" {
                     // Handmatige inschakeling bevochtiger of fan: duur respecteren
-                    overrideMinutes = max(20.0, Double(db.smartDevices[idx].customDurationMinutes))
+                    overrideMinutes = max(1.0, Double(db.smartDevices[idx].customDurationMinutes))
                 } else {
-                    overrideMinutes = 120.0
+                    overrideMinutes = max(1.0, Double(db.smartDevices[idx].customDurationMinutes > 0 ? db.smartDevices[idx].customDurationMinutes : 60))
                 }
                 db.smartDevices[idx].manualOverrideUntil = now.addingTimeInterval(overrideMinutes * 60.0)
                 
@@ -2091,22 +2446,28 @@ public import Combine
                 }
                 db.environmentConfig.lastAutopilotLogTime = now
             } else {
-                // Gebruiker schakelt apparaat handmatig UIT
-                if isLight && db.smartDevices[idx].isWithinLightSchedule {
-                    // Lamp overdag handmatig uitgezet: 4 uur uit laten staan
-                    db.smartDevices[idx].manualOverrideUntil = now.addingTimeInterval(240.0 * 60.0)
-                } else {
-                    // Overschrijving beëindigen
-                    db.smartDevices[idx].manualOverrideUntil = nil
-                    db.smartDevices[idx].manualOverrideState = nil
-                }
+                // Gebruiker schakelt apparaat handmatig UIT in de app
+                // Vergrendel handmatig op UIT (manualOverrideState = false) zodat de AI Autopilot het apparaat NIET direct weer aanschakelt!
+                let offMinutes: Double = isLight ? 240.0 : 60.0 // 1 uur handmatige rust voor fan/bevochtiger (tenzij gebruiker weer op aan klikt)
+                db.smartDevices[idx].manualOverrideState = false
+                db.smartDevices[idx].manualOverrideUntil = now.addingTimeInterval(offMinutes * 60.0)
                 
                 if devType == "Humidifier" {
                     db.environmentConfig.lastHumidifierExecutionTime = now
+                    db.environmentConfig.lastAutopilotLogMessage = t(
+                        nl: "🖐️ Handmatig: Luchtbevochtiger uitgeschakeld • AI gepauzeerd",
+                        en: "🖐️ Manual: Humidifier turned OFF • AI paused"
+                    )
                 } else if devType == "ExhaustFan" {
                     db.environmentConfig.lastFaeExecutionTime = now
+                    db.environmentConfig.lastAutopilotLogMessage = t(
+                        nl: "🖐️ Handmatig: Afzuiging uitgeschakeld • AI gepauzeerd",
+                        en: "🖐️ Manual: Exhaust fan turned OFF • AI paused"
+                    )
                 }
-                db.smartDevices[idx].lastCustomExecutionTime = now
+                let durOffset = isLight ? 0.0 : Double(max(1, db.smartDevices[idx].customDurationMinutes) * 60)
+                db.smartDevices[idx].lastCustomExecutionTime = now.addingTimeInterval(-durOffset)
+                db.environmentConfig.lastAutopilotLogTime = now
             }
         } else {
             if !isOn {
@@ -2115,7 +2476,8 @@ public import Combine
                 } else if db.smartDevices[idx].deviceType == "ExhaustFan" {
                     db.environmentConfig.lastFaeExecutionTime = now
                 }
-                db.smartDevices[idx].lastCustomExecutionTime = now
+                let durOffset = isLight ? 0.0 : Double(max(1, db.smartDevices[idx].customDurationMinutes) * 60)
+                db.smartDevices[idx].lastCustomExecutionTime = now.addingTimeInterval(-durOffset)
             }
         }
 
@@ -2277,7 +2639,9 @@ public import Combine
         // 3. Inform the Raspberry Pi Autonomous Hub about this manual action immediately
         if isManualAction {
             Task { [weak self] in
-                await self?.syncSchedulesToPiHub()
+                await self?.syncSchedulesToPiHub(forceResetStart: true)
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                await self?.fetchPiHubDeviceStates()
             }
         }
     }
@@ -2347,9 +2711,32 @@ public import Combine
 
     // MARK: - Raspberry Pi Local Tuya LAN Bridge & 24/7 Autonomy
     var candidatePiHubIPs: [String] {
-        let configured = db.environmentConfig.effectivePiHubIP.trimmingCharacters(in: .whitespacesAndNewlines)
-        if configured.isEmpty { return [] }
-        return [configured]
+        var list: [String] = []
+        
+        // 1. Snelle route: als we recent succesvol verbinding hadden met een specifiek IP, probeer die eerst (0ms overhead)
+        if let lastWorking = lastSuccessfulHubIP?.trimmingCharacters(in: .whitespacesAndNewlines), !lastWorking.isEmpty {
+            list.append(lastWorking)
+        }
+        
+        // 2. Primair geconfigureerd lokaal IP (bijv. 192.168.50.115 of pi-lab.local)
+        let localIP = db.environmentConfig.effectivePiHubIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !localIP.isEmpty && !list.contains(localIP) {
+            list.append(localIP)
+        }
+        
+        // 3. Tailscale Remote Mesh IP (bijv. 100.x.y.z voor 4G/5G buitenshuis)
+        let tailscaleIP = db.environmentConfig.effectivePiHubTailscaleIP
+        if !tailscaleIP.isEmpty && !list.contains(tailscaleIP) {
+            list.append(tailscaleIP)
+        }
+        
+        // 4. Default ZeroConf hostname fallback (pi-lab.local)
+        let defHost = GrowEnvironmentConfig.defaultPiHubHost
+        if !defHost.isEmpty && !list.contains(defHost) {
+            list.append(defHost)
+        }
+        
+        return list
     }
 
     @discardableResult
@@ -2375,7 +2762,7 @@ public import Combine
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.timeoutInterval = 4.5
+                req.timeoutInterval = 2.5
                 req.httpBody = body
                 
                 do {
@@ -2386,7 +2773,7 @@ public import Combine
                         let method = json["method"] as? String ?? "local_lan"
                         print("⚡ [Pi Tuya Bridge] Schakelen gelukt via Pi (\(ip)) (\(method)) voor \(device.name): \(device.isOn ? "AAN" : "UIT")")
                         await MainActor.run {
-                            self.piHubStatusOnline = true
+                            self.recordHubEndpointSuccess(ip: ip)
                             if let idx = self.db.smartDevices.firstIndex(where: { $0.id == device.id }) {
                                 self.db.smartDevices[idx].isOn = device.isOn
                                 self.db.smartDevices[idx].lastModifiedAt = Date()
@@ -2506,63 +2893,14 @@ public import Combine
 
     @discardableResult
     func syncSettingsToPiHub() async -> Bool {
-        let port = db.environmentConfig.effectivePiHubPort
-        
-        var schedulesPayload: [[String: Any]] = []
-        for dev in db.smartDevices {
-            var item: [String: Any] = [
-                "device_id": !dev.tuyaDeviceID.isEmpty ? dev.tuyaDeviceID : dev.name,
-                "name": dev.name,
-                "device_type": dev.deviceType,
-                "on": dev.isOn,
-                "auto_control": dev.autoControlEnabled,
-                "interval_minutes": dev.totalIntervalMinutes,
-                "runtime_minutes": dev.customDurationMinutes,
-                "autopilot_mode": dev.autopilotMode,
-                "light_on_hour": dev.lightOnHour,
-                "light_off_hour": dev.lightOffHour
-            ]
-            if let exec = dev.lastCustomExecutionTime {
-                item["last_execution_time"] = exec.timeIntervalSince1970
+        let schedOk = await syncSchedulesToPiHub(forceResetStart: false)
+        let dbOk = await pushCentralDatabaseToPi()
+        if schedOk || dbOk {
+            await MainActor.run {
+                self.piHubStatusOnline = true
+                MycoSyncManager.shared.triggerToast(message: "✅ Settings synced to Raspberry Pi Hub!")
             }
-            schedulesPayload.append(item)
-        }
-        
-        let payload: [String: Any] = [
-            "autopilot_enabled": db.environmentConfig.isAutopilotEnabled,
-            "day_night_cycle": db.environmentConfig.isDayNightCycleEnabled,
-            "day_start_hour": db.environmentConfig.dayStartHour,
-            "night_start_hour": db.environmentConfig.nightStartHour,
-            "target_day_temp": db.environmentConfig.targetDayTempC,
-            "target_night_temp": db.environmentConfig.targetNightTempC,
-            "target_humidity": db.environmentConfig.targetHumidityPct,
-            "safety_interlock": true,
-            "schedules": schedulesPayload
-        ]
-        
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
-        
-        for ip in candidatePiHubIPs {
-            guard let url = URL(string: "http://\(ip):\(port)/schedules") else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.timeoutInterval = 4.0
-            req.httpBody = body
-            
-            do {
-                let (_, resp) = try await URLSession.shared.data(for: req)
-                if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
-                    print("✅ [Pi Hub] AI & Geavanceerde instellingen succesvol gesynchroniseerd naar Pi Hub op \(ip)")
-                    await MainActor.run {
-                        self.piHubStatusOnline = true
-                        MycoSyncManager.shared.triggerToast(message: "✅ Settings synced to Raspberry Pi Hub!")
-                    }
-                    return true
-                }
-            } catch {
-                continue
-            }
+            return true
         }
         return false
     }
@@ -2612,16 +2950,25 @@ public import Combine
                                             || self.db.smartDevices[idx].name.localizedCaseInsensitiveContains("licht")
                                             || self.db.smartDevices[idx].name.localizedCaseInsensitiveContains("kweeklamp")
                                         
-                                        if self.db.smartDevices[idx].isManualOverrideActive {
-                                            let desired = self.db.smartDevices[idx].manualOverrideState ?? self.db.smartDevices[idx].isOn
-                                            if onVal != desired {
-                                                print("ℹ️ [Pi Hub] Apparaat \(self.db.smartDevices[idx].name) staat in handmatige overschrijving (\(desired ? "AAN" : "UIT")), Pi meldt \(onVal ? "AAN" : "UIT"). Lokale status gerespecteerd.")
+                                        let wasOn = self.db.smartDevices[idx].isOn
+                                        let secondsSinceMod = Date().timeIntervalSince(self.db.smartDevices[idx].lastModifiedAt)
+                                        let isOverride = self.db.smartDevices[idx].isManualOverrideActive
+                                        let overrideState = self.db.smartDevices[idx].manualOverrideState
+                                        
+                                        if isOverride && overrideState == false {
+                                            // Handmatig door gebruiker UIT gezet: niet overschrijven naar AAN
+                                            if !onVal {
+                                                self.db.smartDevices[idx].isOn = false
                                             }
-                                        } else {
-                                            let wasOn = self.db.smartDevices[idx].isOn
+                                        } else if secondsSinceMod >= 5.0 || !isOverride || (onVal == false && wasOn) {
                                             self.db.smartDevices[idx].isOn = onVal
                                             self.db.smartDevices[idx].lastModifiedAt = Date()
                                             updated = true
+                                            
+                                            if !onVal {
+                                                self.db.smartDevices[idx].manualOverrideState = nil
+                                                self.db.smartDevices[idx].manualOverrideUntil = nil
+                                            }
                                             
                                             // Fysieke knop / handmatig aan apparaat ingeschakeld:
                                             if !wasOn && onVal && isLight {
@@ -2703,16 +3050,25 @@ public import Combine
                                             || self.db.smartDevices[idx].name.localizedCaseInsensitiveContains("licht")
                                             || self.db.smartDevices[idx].name.localizedCaseInsensitiveContains("kweeklamp")
                                         
-                                        if self.db.smartDevices[idx].isManualOverrideActive {
-                                            let desired = self.db.smartDevices[idx].manualOverrideState ?? self.db.smartDevices[idx].isOn
-                                            if onVal != desired {
-                                                print("ℹ️ [Pi Hub] Apparaat \(self.db.smartDevices[idx].name) staat in handmatige overschrijving (\(desired ? "AAN" : "UIT")), Pi meldt \(onVal ? "AAN" : "UIT"). Lokale status gerespecteerd.")
+                                        let wasOn = self.db.smartDevices[idx].isOn
+                                        let secondsSinceMod = Date().timeIntervalSince(self.db.smartDevices[idx].lastModifiedAt)
+                                        let isOverride = self.db.smartDevices[idx].isManualOverrideActive
+                                        let overrideState = self.db.smartDevices[idx].manualOverrideState
+                                        
+                                        if isOverride && overrideState == false {
+                                            // Handmatig door gebruiker UIT gezet: niet overschrijven naar AAN
+                                            if !onVal {
+                                                self.db.smartDevices[idx].isOn = false
                                             }
-                                        } else {
-                                            let wasOn = self.db.smartDevices[idx].isOn
+                                        } else if secondsSinceMod >= 5.0 || !isOverride || (onVal == false && wasOn) {
                                             self.db.smartDevices[idx].isOn = onVal
                                             self.db.smartDevices[idx].lastModifiedAt = Date()
                                             updated = true
+                                            
+                                            if !onVal {
+                                                self.db.smartDevices[idx].manualOverrideState = nil
+                                                self.db.smartDevices[idx].manualOverrideUntil = nil
+                                            }
                                             
                                             // Fysieke knop / handmatig aan apparaat ingeschakeld:
                                             if !wasOn && onVal && isLight {
@@ -2790,7 +3146,7 @@ public import Combine
 
     // MARK: - Raspberry Pi 24/7 Autonomous Hub Synchronization
     @discardableResult
-    func syncSchedulesToPiHub() async -> Bool {
+    func syncSchedulesToPiHub(forceResetStart: Bool = false) async -> Bool {
         let port = db.environmentConfig.effectivePiHubPort
         
         await MainActor.run { self.isSyncingPiHub = true }
@@ -2803,22 +3159,36 @@ public import Combine
                 || dev.name.localizedCaseInsensitiveContains("lamp")
                 || dev.name.localizedCaseInsensitiveContains("licht")
                 || dev.name.localizedCaseInsensitiveContains("kweeklamp")
+            let isFan = dev.deviceType == "ExhaustFan" || dev.deviceType == "Fan"
+            let isHum = dev.deviceType == "Humidifier"
             
             var item: [String: Any] = [
                 "device_id": !dev.tuyaDeviceID.isEmpty ? dev.tuyaDeviceID : dev.name,
                 "name": dev.name,
-                "type": isLight ? "Light" : dev.deviceType,
+                "type": isLight ? "Light" : (isFan ? "ExhaustFan" : dev.deviceType),
                 "mode": isLight ? "cycle" : "interval",
+                "auto_control_enabled": dev.autoControlEnabled,
+                "autopilot_mode": dev.autopilotMode,
+                "schedule_effective_from": dev.scheduleEffectiveFrom?.timeIntervalSince1970 ?? 0,
                 "manual_override": dev.isManualOverrideActive,
-                "manual_override_state": dev.isOn,
-                "manual_override_until": dev.manualOverrideUntil?.timeIntervalSince1970 ?? 0
+                "manual_override_state": dev.manualOverrideState ?? dev.isOn,
+                "manual_override_until": dev.manualOverrideUntil?.timeIntervalSince1970 ?? 0,
+                "force_reset_start": forceResetStart
             ]
             if isLight {
                 item["light_on_hour"] = dev.lightOnHour
                 item["light_off_hour"] = dev.lightOffHour
             } else {
-                item["interval_minutes"] = dev.totalIntervalMinutes
-                item["duration_minutes"] = max(1, dev.customDurationMinutes)
+                if dev.autopilotMode == "auto" && isFan {
+                    item["interval_minutes"] = max(1, db.environmentConfig.effectiveFaeIntervalMinutes)
+                    item["duration_minutes"] = max(1, db.environmentConfig.faeDurationMinutes)
+                } else if dev.autopilotMode == "auto" && isHum {
+                    item["interval_minutes"] = 15
+                    item["duration_minutes"] = 4
+                } else {
+                    item["interval_minutes"] = dev.totalIntervalMinutes
+                    item["duration_minutes"] = max(1, dev.customDurationMinutes)
+                }
                 if let cycleStart = dev.lastCustomExecutionTime {
                     item["cycle_start_time"] = cycleStart.timeIntervalSince1970
                 }
@@ -2848,7 +3218,7 @@ public import Combine
                         self.db.environmentConfig.lastPiHubSyncTime = Date()
                         self.db.environmentConfig.piHubSyncStatusMessage = "\(schedulesList.count) apparaten actief op Pi"
                         self.piHubStatusOnline = true
-                        self.save()
+                        self.saveImmediately(fromSync: true)
                         print("⚡ [Pi Hub] \(schedulesList.count) schema's gesynchroniseerd naar Pi Hub.")
                     }
                     await fetchPiHubLogs()
@@ -2941,6 +3311,106 @@ public import Combine
         return false
     }
 
+    @Published var piWebAuthSyncedMessage: String = ""
+    @Published var isSyncingWebAccessCode: Bool = false
+
+    static func generateSecureCleanroomCode() -> String {
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let part1 = String((0..<4).map { _ in chars[Int.random(in: 0..<chars.count)] })
+        let part2 = String((0..<4).map { _ in chars[Int.random(in: 0..<chars.count)] })
+        return "Myco-\(part1)-\(part2)"
+    }
+
+    @discardableResult
+    func ensureCleanroomAccessCode(autoGenerateIfMissing: Bool = true, forceRegenerate: Bool = false) -> String {
+        let existing = db.environmentConfig.effectiveCleanroomAccessCode
+        if forceRegenerate || (autoGenerateIfMissing && existing.count < 6) {
+            let newCode = Self.generateSecureCleanroomCode()
+            db.environmentConfig.cleanroomAccessCode = newCode
+            db.environmentConfig.cleanroomAccessCodeUpdatedAt = Date()
+            save()
+            Task {
+                await self.syncCleanroomAccessCodeToPi()
+                await self.pushCentralDatabaseToPi()
+            }
+            return newCode
+        }
+        return existing
+    }
+
+    @discardableResult
+    func setCustomCleanroomAccessCode(_ rawCode: String) async -> Bool {
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 6 else {
+            await MainActor.run {
+                self.piWebAuthSyncedMessage = self.t(nl: "Code moet minimaal 6 tekens zijn", en: "Code must be at least 6 characters")
+            }
+            return false
+        }
+        await MainActor.run {
+            self.db.environmentConfig.cleanroomAccessCode = trimmed
+            self.db.environmentConfig.cleanroomAccessCodeUpdatedAt = Date()
+            self.save()
+        }
+        let synced = await syncCleanroomAccessCodeToPi()
+        _ = await pushCentralDatabaseToPi()
+        return synced
+    }
+
+    @discardableResult
+    func syncCleanroomAccessCodeToPi() async -> Bool {
+        let code = ensureCleanroomAccessCode(autoGenerateIfMissing: true)
+        guard code.count >= 6 else { return false }
+
+        await MainActor.run { self.isSyncingWebAccessCode = true }
+        defer { Task { @MainActor in self.isSyncingWebAccessCode = false } }
+
+        let updatedTs = db.environmentConfig.cleanroomAccessCodeUpdatedAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
+        let payload: [String: Any] = [
+            "password": code,
+            "updated_at": updatedTs
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+
+        let port = db.environmentConfig.effectivePiHubPort
+        for ip in candidatePiHubIPs {
+            guard let url = URL(string: "http://\(ip):\(port)/api/app/sync_web_password") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.timeoutInterval = 3.5
+            req.httpBody = body
+
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                if let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   (json["success"] as? Bool) == true {
+                    let ver = json["token_version"] as? Int ?? 1
+                    await MainActor.run {
+                        self.recordHubEndpointSuccess(ip: ip)
+                        self.piWebAuthSyncedMessage = self.t(
+                            nl: "Gekoppeld met Pi & WallPanel (v\(ver))",
+                            en: "Linked with Pi & WallPanel (v\(ver))"
+                        )
+                    }
+                    return true
+                }
+            } catch {
+                continue
+            }
+        }
+        await MainActor.run {
+            if self.piWebAuthSyncedMessage.isEmpty {
+                self.piWebAuthSyncedMessage = self.t(
+                    nl: "Opgeslagen in app (wacht op Pi sync)",
+                    en: "Saved in app (waiting for Pi sync)"
+                )
+            }
+        }
+        return false
+    }
+
     func checkPiHubOnline() async -> Bool {
         let port = db.environmentConfig.effectivePiHubPort
         for ip in candidatePiHubIPs {
@@ -2950,7 +3420,7 @@ public import Combine
                 req.timeoutInterval = 2.0
                 if let (_, resp) = try? await URLSession.shared.data(for: req),
                    (resp as? HTTPURLResponse)?.statusCode == 200 {
-                    await MainActor.run { self.piHubStatusOnline = true }
+                    await MainActor.run { self.recordHubEndpointSuccess(ip: ip) }
                     return true
                 }
             }
@@ -2960,6 +3430,26 @@ public import Combine
     }
 
     // MARK: - Raspberry Pi Live Hardware & Schedule Synchronization (Single Source of Truth)
+    private func canonicalDeviceType(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "exhaustfan", "fan": return "ExhaustFan"
+        case "light", "growlight": return "Light"
+        case "humidifier": return "Humidifier"
+        default: return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    private func matchesPiDevice(_ dev: SmartDeviceItem, id: String, name: String, type: String) -> Bool {
+        let cId = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cType = canonicalDeviceType(type)
+
+        if !cId.isEmpty && dev.tuyaDeviceID.lowercased() == cId { return true }
+        if !cName.isEmpty && dev.name.lowercased() == cName { return true }
+        if !cType.isEmpty && canonicalDeviceType(dev.deviceType) == cType { return true }
+        return false
+    }
+
     @discardableResult
     func fetchPiHubDeviceStates() async -> Bool {
         let port = db.environmentConfig.effectivePiHubPort
@@ -2975,44 +3465,55 @@ public import Combine
                 }
                 
                 await MainActor.run {
-                    self.piHubStatusOnline = true
+                    self.recordHubEndpointSuccess(ip: ip)
                     var hasChanges = false
                     
-                    // 1. Sync physical hardware switch states (Smart Plug physical button -> App)
+                    // 1. Sync physical hardware switch states (Smart Plug / WallPanel -> App)
                     if let devList = json["devices"] as? [[String: Any]] {
                         for devDict in devList {
                             guard let devId = devDict["id"] as? String,
                                   let isOn = devDict["is_on"] as? Bool else { continue }
                             let name = devDict["name"] as? String ?? ""
+                            let type = devDict["type"] as? String ?? ""
                             
                             if let idx = self.db.smartDevices.firstIndex(where: {
-                                (!devId.isEmpty && $0.tuyaDeviceID.lowercased() == devId.lowercased()) ||
-                                (!name.isEmpty && $0.name.lowercased() == name.lowercased())
+                                self.matchesPiDevice($0, id: devId, name: name, type: type)
                             }) {
                                 if self.db.smartDevices[idx].isOn != isOn {
-                                    print("🔌 [Pi Hardware Sync] Fysieke stekker '\(self.db.smartDevices[idx].name)': \(isOn ? "AAN" : "UIT")")
+                                    let isOverride = self.db.smartDevices[idx].isManualOverrideActive
+                                    let overrideState = self.db.smartDevices[idx].manualOverrideState
+                                    if isOverride && overrideState == false && isOn {
+                                        continue
+                                    }
+                                    print("🔌 [Pi Hardware Sync] Stekker '\(self.db.smartDevices[idx].name)': \(isOn ? "AAN" : "UIT")")
                                     self.db.smartDevices[idx].isOn = isOn
+                                    self.db.smartDevices[idx].lastModifiedAt = Date()
+                                    if !isOn {
+                                        self.db.smartDevices[idx].manualOverrideState = nil
+                                        self.db.smartDevices[idx].manualOverrideUntil = nil
+                                        self.db.smartDevices[idx].lastTurnedOnTime = nil
+                                    }
                                     hasChanges = true
                                 }
                             }
                         }
                     }
                     
-                    // 2. Sync running schedule timers from Pi Hub (Pi as Single Source of Truth)
+                    // 2. Sync running schedule timers & config from Pi Hub (Pi as Single Source of Truth)
                     if let schedList = json["schedules"] as? [[String: Any]] {
                         for sDict in schedList {
                             let sId = sDict["device_id"] as? String ?? ""
                             let sName = sDict["name"] as? String ?? ""
+                            let sType = sDict["type"] as? String ?? ""
                             let cycleStartTs = sDict["cycle_start_time"] as? Double ?? 0.0
                             guard cycleStartTs > 0 else { continue }
                             let piStartDate = Date(timeIntervalSince1970: cycleStartTs)
                             
                             if let idx = self.db.smartDevices.firstIndex(where: {
-                                (!sId.isEmpty && $0.tuyaDeviceID.lowercased() == sId.lowercased()) ||
-                                (!sName.isEmpty && $0.name.lowercased() == sName.lowercased())
+                                self.matchesPiDevice($0, id: sId, name: sName, type: sType)
                             }) {
                                 if self.db.smartDevices[idx].lastCustomExecutionTime == nil ||
-                                   abs(self.db.smartDevices[idx].lastCustomExecutionTime?.timeIntervalSince(piStartDate) ?? 9999) > 10.0 {
+                                   abs(self.db.smartDevices[idx].lastCustomExecutionTime?.timeIntervalSince(piStartDate) ?? 9999) > 1.5 {
                                     self.db.smartDevices[idx].lastCustomExecutionTime = piStartDate
                                     hasChanges = true
                                 }
@@ -3021,7 +3522,7 @@ public import Combine
                     }
                     
                     if hasChanges {
-                        self.save()
+                        self.saveImmediately(fromSync: true)
                     }
                 }
                 return true
@@ -3083,8 +3584,8 @@ public import Combine
                     return await pushCentralDatabaseToPi()
                 } else {
                     await MainActor.run {
+                        self.recordHubEndpointSuccess(ip: ip)
                         self.piServerDbLastSync = Date()
-                        self.piHubStatusOnline = true
                         self.piServerDbStatusMessage = "In sync met Pi Server"
                     }
                     return true
@@ -3125,7 +3626,7 @@ public import Combine
                     self.saveImmediately(fromSync: true)
                     MycoSyncManager.shared.isApplyingRemoteSync = false
                     self.piServerDbLastSync = Date()
-                    self.piHubStatusOnline = true
+                    self.recordHubEndpointSuccess(ip: ip)
                     self.piServerDbStatusMessage = "Gesynchroniseerd met Pi Server"
                     print("✅ [Pi Server] Centrale database succesvol binnengehaald vanaf Pi (\(ip))")
                 }
@@ -3168,7 +3669,7 @@ public import Combine
                 if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
                     await MainActor.run {
                         self.piServerDbLastSync = Date()
-                        self.piHubStatusOnline = true
+                        self.recordHubEndpointSuccess(ip: ip)
                         self.piServerDbStatusMessage = "Bijgewerkt op Pi Server"
                         self.hasPendingLocalModifications = false
                         print("💾 [Pi Server] Centrale database succesvol opgeslagen op Pi (\(ip))")
@@ -3392,6 +3893,8 @@ public import Combine
 
     private var isPollingSensors: Bool = false
     private var lastSensorPollTime: Date? = nil
+    private var isSyncingTuyaDevices: Bool = false
+    private var lastTuyaDevicePollTime: Date? = nil
 
     func pollAllConnectedSensors(force: Bool = false) {
         guard !isPollingSensors else { return }
@@ -4068,65 +4571,10 @@ public import Combine
     }
     
     func runAutopilotCycle(isTest: Bool = false, pollSensors: Bool = true) {
-        guard db.environmentConfig.isAutopilotEnabled || isTest else { return }
-        
-        // ONDERHOUDSMODUS / ROOM INSPECTION ACTIVE:
-        // Prevent all automated toggles so grower can safely work in the grow space.
-        if db.environmentConfig.isMaintenanceModeActive && !isTest {
-            let now = Date()
-            if let start = db.environmentConfig.maintenanceModeStartTime,
-               db.environmentConfig.maintenanceModeAutoResumeMinutes > 0 {
-                let elapsedMinutes = now.timeIntervalSince(start) / 60.0
-                if elapsedMinutes >= Double(db.environmentConfig.maintenanceModeAutoResumeMinutes) {
-                    setMaintenanceMode(enabled: false)
-                } else {
-                    if pollSensors { pollAllConnectedSensors() }
-                    return
-                }
-            } else {
-                if pollSensors { pollAllConnectedSensors() }
-                return
-            }
-        }
-        
-        // Single-Hub Autopilot Execution:
-        // When 24/7 Pi Hub autonomy is active, the Raspberry Pi runs all physical timers 24/7 autonomously.
-        // The viewer client MUST NOT execute competing timers that toggle hardware relays.
-        let hasActivePiHub = db.environmentConfig.isPiHubAutonomousActive
-        let hasPairedRemoteHub = !isCurrentDeviceActingAsHub && isRemoteHubReachableFromViewer && (
-            MycoCamPairingManager.shared.isPaired
-            || MycoCamPairingManager.shared.pairedCameraId != nil
-            || (UserDefaults.standard.string(forKey: "mycolab_paired_camera_id").map { !$0.isEmpty } ?? false)
-        )
-        if !isTest && (hasActivePiHub || hasPairedRemoteHub) {
-            if pollSensors {
-                pollAllConnectedSensors()
-            }
-            Task {
-                await self.fetchPiHubDeviceStates()
-            }
-            return
-        }
         let now = Date()
         var hasChanges = false
         
-        // Startup grace period: Prevent power-on surges and relay clicks right when app opens or returns to active
-        let timeSinceForeground = now.timeIntervalSince(lastForegroundActiveTime)
-        let isDuringStartupGracePeriod = !isTest && timeSinceForeground < 15.0
-        if isDuringStartupGracePeriod {
-            // During startup grace period, silently poll sensor data (read-only) and do NOT toggle relays
-            if pollSensors {
-                pollAllConnectedSensors()
-            }
-            return
-        }
-        
-        // Continuous live sensor ingestion check
-        if !isTest && pollSensors {
-            pollAllConnectedSensors()
-        }
-        
-        // Clean up expired manual overrides
+        // 1. Clean up expired manual overrides
         for idx in 0..<db.smartDevices.count {
             if let until = db.smartDevices[idx].manualOverrideUntil, now >= until {
                 db.smartDevices[idx].manualOverrideUntil = nil
@@ -4134,18 +4582,107 @@ public import Combine
                 hasChanges = true
             }
         }
+        
+        // 2. Hardware telemetry & relay state sync: Raspberry Pi Hub
+        let hasActivePiHub = db.environmentConfig.isPiHubAutonomousActive
+        let hasPairedRemoteHub = !isCurrentDeviceActingAsHub && isRemoteHubReachableFromViewer && (
+            MycoCamPairingManager.shared.isPaired
+            || MycoCamPairingManager.shared.pairedCameraId != nil
+            || (UserDefaults.standard.string(forKey: "mycolab_paired_camera_id").map { !$0.isEmpty } ?? false)
+        )
+        if hasActivePiHub || hasPairedRemoteHub {
+            Task {
+                await self.fetchPiHubDeviceStates()
+            }
+        }
+        
+        // 3. Hardware telemetry & relay state sync: Tuya Smart Plugs
+        // If any smart plug is ON, poll every 15s so physical/timer shutoffs reflect immediately on Dashboard.
+        // If all plugs are OFF, poll every 45s to avoid excess cloud traffic.
+        let hasTuyaPlugs = db.smartDevices.contains { !$0.tuyaDeviceID.isEmpty && $0.deviceType != "Sensor" }
+        let anyPlugIsOn = db.smartDevices.contains { !$0.tuyaDeviceID.isEmpty && $0.deviceType != "Sensor" && $0.isOn }
+        let timeSinceTuyaPoll = lastTuyaDevicePollTime.map { now.timeIntervalSince($0) } ?? 999.0
+        let tuyaInterval: Double = anyPlugIsOn ? 15.0 : 45.0
+        
+        if hasTuyaPlugs && !isSyncingTuyaDevices && timeSinceTuyaPoll >= tuyaInterval {
+            lastTuyaDevicePollTime = now
+            isSyncingTuyaDevices = true
+            Task {
+                await self.syncSmartDevicesWithTuyaDirect(pushSchedules: false)
+                await MainActor.run {
+                    self.isSyncingTuyaDevices = false
+                }
+            }
+        }
+        
+        // 4. Continuous live sensor ingestion check
+        if !isTest && pollSensors {
+            pollAllConnectedSensors()
+        }
+        
+        if hasChanges {
+            save()
+        }
+        
+        // 5. Automated actuator rules require autopilot to be enabled
+        guard db.environmentConfig.isAutopilotEnabled || isTest else { return }
+        
+        // ONDERHOUDSMODUS / ROOM INSPECTION ACTIVE:
+        // Prevent all automated toggles so grower can safely work in the grow space.
+        if db.environmentConfig.isMaintenanceModeActive && !isTest {
+            let start = db.environmentConfig.maintenanceModeStartTime
+            if let start = start, db.environmentConfig.maintenanceModeAutoResumeMinutes > 0 {
+                let elapsedMinutes = now.timeIntervalSince(start) / 60.0
+                if elapsedMinutes >= Double(db.environmentConfig.maintenanceModeAutoResumeMinutes) {
+                    setMaintenanceMode(enabled: false)
+                } else {
+                    return
+                }
+            } else {
+                return
+            }
+        }
+        
+        // Single-Hub Autopilot Execution:
+        // When 24/7 Pi Hub autonomy is active, the Raspberry Pi runs all physical timers 24/7 autonomously.
+        // The viewer client MUST NOT execute competing timers that toggle hardware relays.
+        if !isTest && (hasActivePiHub || hasPairedRemoteHub) {
+            return
+        }
+        
+        // Startup grace period: Prevent power-on surges and relay clicks right when app opens or returns to active
+        let timeSinceForeground = now.timeIntervalSince(lastForegroundActiveTime)
+        let isDuringStartupGracePeriod = !isTest && timeSinceForeground < 15.0
+        if isDuringStartupGracePeriod {
+            return
+        }
 
         // Check effective activation moment for global climate config
         let isGlobalScheduleEffective = db.environmentConfig.isScheduleEffective
 
-        // Bereken resterende tijd tot de volgende automatische FAE cyclus
+        // Bereken resterende tijd tot de volgende automatische FAE cyclus over ALLE ventilatoren
         let faeIntervalMins = Double(db.environmentConfig.effectiveFaeIntervalMinutes)
         let faeMinsPassedSoFar = db.environmentConfig.lastFaeExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 0.0
-        let minutesUntilNextFae = max(0.0, faeIntervalMins - faeMinsPassedSoFar)
-        let isPreFaeLockoutActive = db.environmentConfig.preFaeHumidifierLockoutMinutes > 0 && minutesUntilNextFae <= Double(db.environmentConfig.preFaeHumidifierLockoutMinutes)
-
+        let minutesUntilStandardFae = max(0.0, faeIntervalMins - faeMinsPassedSoFar)
+        
+        // Controleer ook wanneer de eerstvolgende customInterval ventilator aangaat
+        var earliestFanMinutes: Double = minutesUntilStandardFae
+        for fan in db.smartDevices.filter({ $0.deviceType == "ExhaustFan" && $0.autoControlEnabled && $0.autopilotMode == "customInterval" }) {
+            let passed = fan.lastCustomExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 0.0
+            let left = max(0.0, Double(fan.totalIntervalMinutes) - passed)
+            earliestFanMinutes = min(earliestFanMinutes, left)
+        }
+        
+        let lockoutMins = Double(max(5, db.environmentConfig.preFaeHumidifierLockoutMinutes))
+        let isPreFaeLockoutActive = db.environmentConfig.preFaeHumidifierLockoutMinutes > 0 && earliestFanMinutes <= lockoutMins
+        
         // SEQUENTIAL RULE: Check if any Exhaust Fan is currently running
         let isFanRunning = db.smartDevices.contains { $0.deviceType == "ExhaustFan" && $0.isOn }
+        
+        // POST-MIST BUFFER: Check if any humidifier is running OR turned off recently (mist must settle!)
+        let isAnyHumidifierRunning = db.smartDevices.contains { $0.deviceType == "Humidifier" && $0.isOn }
+        let minsSinceHumidifier = db.environmentConfig.lastHumidifierExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 999.0
+        let isMistSettling = isAnyHumidifierRunning || (minsSinceHumidifier < lockoutMins)
         
         // If Fan is running OR pre-FAE lockout is active, ensure Humidifier is NOT running
         if isFanRunning {
@@ -4162,7 +4699,7 @@ public import Combine
             // Pre-FAE Bevochtiging-stop: Voorkom dat nevel verloren gaat vlak voor de afzuiging aangaat
             for humDev in db.smartDevices.filter({ $0.deviceType == "Humidifier" && $0.isOn && !$0.isManualOverrideActive }) {
                 toggleSmartDevice(id: humDev.id, trigger: t(nl: "Autopilot • Pre-FAE buffer stop", en: "Autopilot • Pre-FAE buffer stop"))
-                let minsLeft = max(1, Int(minutesUntilNextFae))
+                let minsLeft = max(1, Int(earliestFanMinutes))
                 db.environmentConfig.lastAutopilotLogMessage = t(
                     nl: "⏸️ Pre-FAE buffer: Luchtbevochtiger gepauzeerd (\(minsLeft)m voor ventilatie)",
                     en: "⏸️ Pre-FAE buffer: Humidifier paused (\(minsLeft)m before fan starts)"
@@ -4182,6 +4719,29 @@ public import Combine
                 || dev.name.localizedCaseInsensitiveContains("kweeklamp")
             guard !isLight else { continue } // Kweeklampen vallen onder de dag/nacht lichtcyclus, NOOIT onder interval safety auto-off!
             guard dev.autoControlEnabled && dev.autopilotMode == "customInterval" else { continue }
+            
+            let intervalMins = Double(dev.totalIntervalMinutes)
+            let durationMins = max(1, dev.customDurationMinutes)
+            if dev.lastCustomExecutionTime == nil {
+                db.smartDevices[idx].lastCustomExecutionTime = now
+            }
+            let minsPassed = dev.lastCustomExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 0.0
+            
+            // Safety auto-off: If device is ON and has exceeded its runtime (even if started manually)
+            if dev.isOn && minsPassed >= Double(durationMins) {
+                toggleSmartDevice(id: dev.id, trigger: t(nl: "Autopilot • Schema voltooid (\(durationMins)m)", en: "Autopilot • Schedule completed (\(durationMins)m)"))
+                db.smartDevices[idx].manualOverrideState = nil
+                db.smartDevices[idx].manualOverrideUntil = nil
+                db.environmentConfig.lastAutopilotLogMessage = t(
+                    nl: "⏱️ \(dev.name): Cyclus voltooid (\(durationMins)m) • Uitgeschakeld",
+                    en: "⏱️ \(dev.name): Cycle completed (\(durationMins)m) • Switched OFF"
+                )
+                db.environmentConfig.lastAutopilotLogTime = now
+                hasChanges = true
+                continue
+            }
+            
+            // If manual override is active, do not trigger a new start interval
             if dev.isManualOverrideActive { continue }
             
             // Controleer of de ingangstijd voor dit schema al bereikt is
@@ -4192,22 +4752,8 @@ public import Combine
                 continue
             }
             
-            let intervalMins = Double(dev.totalIntervalMinutes)
-            let durationMins = max(1, dev.customDurationMinutes)
-            if dev.lastCustomExecutionTime == nil {
-                db.smartDevices[idx].lastCustomExecutionTime = now
-            }
-            let minsPassed = dev.lastCustomExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 0.0
-            
-            // Safety auto-off: If device is ON and has exceeded its runtime
-            if dev.isOn && minsPassed >= Double(durationMins) {
-                toggleSmartDevice(id: dev.id, trigger: t(nl: "Autopilot • Schema voltooid (\(durationMins)m)", en: "Autopilot • Schedule completed (\(durationMins)m)"))
-                db.environmentConfig.lastAutopilotLogMessage = t(
-                    nl: "⏱️ \(dev.name): Cyclus voltooid (\(durationMins)m) • Uitgeschakeld",
-                    en: "⏱️ \(dev.name): Cycle completed (\(durationMins)m) • Switched OFF"
-                )
-                db.environmentConfig.lastAutopilotLogTime = now
-                hasChanges = true
+            // If this is an exhaust fan and mist is currently settling, defer custom interval fan!
+            if dev.deviceType == "ExhaustFan" && isMistSettling && !isTest {
                 continue
             }
             
@@ -4254,7 +4800,15 @@ public import Combine
         }
         let faeMinsPassed = db.environmentConfig.lastFaeExecutionTime.map { now.timeIntervalSince($0) / 60.0 } ?? 0.0
         if !isDuringStartupGracePeriod && isGlobalScheduleEffective && (isTest || faeMinsPassed >= Double(db.environmentConfig.effectiveFaeIntervalMinutes)) {
-            if let fanIdx = db.smartDevices.firstIndex(where: { $0.deviceType == "ExhaustFan" && $0.autoControlEnabled && $0.autopilotMode != "customInterval" }) {
+            // MIST SETTLING INTERLOCK: If the tent was just misted or humidifier is running, do NOT start the fan!
+            if isMistSettling && !isTest {
+                let waitMins = max(1, Int(lockoutMins - minsSinceHumidifier))
+                db.environmentConfig.lastAutopilotLogMessage = t(
+                    nl: "⏸️ FAE uitgesteld: mist bezinkt nog in de kweektent (nog \(waitMins)m wachten)",
+                    en: "⏸️ FAE postponed: mist is settling in grow tent (\(waitMins)m remaining)"
+                )
+                db.environmentConfig.lastAutopilotLogTime = now
+            } else if let fanIdx = db.smartDevices.firstIndex(where: { $0.deviceType == "ExhaustFan" && $0.autoControlEnabled && $0.autopilotMode != "customInterval" }) {
                 let fanDev = db.smartDevices[fanIdx]
                 if fanDev.isManualOverrideActive {
                     // Manual override active on fan, skip automatic FAE trigger
@@ -4446,10 +5000,11 @@ public import Combine
                         nl: "Autopilot • Verwarming AAN (Actueel: \(String(format: "%.1f", currentTemp))°C, Doel: \(String(format: "%.1f", targetTemp))°C)",
                         en: "Autopilot • Heater ON (Current: \(String(format: "%.1f", currentTemp))°C, Target: \(String(format: "%.1f", targetTemp))°C)"
                     ))
-                    let modeDesc = db.environmentConfig.isPinningInductionActive ? "Pinning Koudeval" : (db.environmentConfig.isCurrentlyDayTime ? "Dagprofiel" : "Nachtprofiel")
+                    let modeDescNl = db.environmentConfig.isPinningInductionActive ? "Pinning Koudeval" : (db.environmentConfig.isCurrentlyDayTime ? "Dagprofiel" : "Nachtprofiel")
+                    let modeDescEn = db.environmentConfig.isPinningInductionActive ? "Pinning Cold Shock" : (db.environmentConfig.isCurrentlyDayTime ? "Day Profile" : "Night Profile")
                     db.environmentConfig.lastAutopilotLogMessage = t(
-                        nl: "🌡️ Verwarming ingeschakeld [\(modeDesc)] (Sensor: \(String(format: "%.1f", currentTemp))°C, Doel: \(String(format: "%.1f", targetTemp))°C)",
-                        en: "🌡️ Heater turned ON [\(modeDesc)] (Sensor: \(String(format: "%.1f", currentTemp))°C, Target: \(String(format: "%.1f", targetTemp))°C)"
+                        nl: "🌡️ Verwarming ingeschakeld [\(modeDescNl)] (Sensor: \(String(format: "%.1f", currentTemp))°C, Doel: \(String(format: "%.1f", targetTemp))°C)",
+                        en: "🌡️ Heater turned ON [\(modeDescEn)] (Sensor: \(String(format: "%.1f", currentTemp))°C, Target: \(String(format: "%.1f", targetTemp))°C)"
                     )
                     db.environmentConfig.lastAutopilotLogTime = now
                     hasChanges = true
@@ -4553,10 +5108,11 @@ public import Combine
     }
     
     func formatQuantity(_ value: Double, unit: String) -> String {
+        let localizedUnit = localizeUnit(unit)
         if value == floor(value) {
-            return "\(Int(value)) \(unit)"
+            return "\(Int(value)) \(localizedUnit)"
         } else {
-            return String(format: "%.2f %@", value, unit)
+            return String(format: "%.2f %@", value, localizedUnit)
         }
     }
     
@@ -4567,49 +5123,49 @@ public import Combine
         let totalDry = harvests.reduce(0.0) { $0 + $1.dryWeightGrams }
         
         var lines: [String] = []
-        lines.append("🔬 MYCOLAB PROCES-DOSSIER & HERKOMST")
+        lines.append(t(nl: "🔬 MYCOLAB PROCES-DOSSIER & HERKOMST", en: "🔬 MYCOLAB PROCESS DOSSIER & LINEAGE"))
         lines.append("────────────────────────────────────")
-        lines.append("🧬 GENETICA & SOORT")
-        lines.append("• Soort: \(displayTitle(name: project.strainName, sku: project.skuCode))")
+        lines.append(t(nl: "🧬 GENETICA & SOORT", en: "🧬 GENETICS & STRAIN"))
+        lines.append(t(nl: "• Soort: \(displayTitle(name: project.strainName, sku: project.skuCode))", en: "• Strain: \(displayTitle(name: project.strainName, sku: project.skuCode))"))
         lines.append("• Batch: #\(project.batchNumber) (\(project.skuCode))")
         if !project.parentCultureLabel.isEmpty {
-            lines.append("• Moederlijn: \(project.parentCultureLabel)")
+            lines.append(t(nl: "• Moederlijn: \(project.parentCultureLabel)", en: "• Mother Line: \(project.parentCultureLabel)"))
         }
-        lines.append("• Gestart: \(formattedDate)")
+        lines.append(t(nl: "• Gestart: \(formattedDate)", en: "• Started: \(formattedDate)"))
         lines.append("")
-        lines.append("📦 CONTAINER & SUBSTRAAT")
+        lines.append(t(nl: "📦 CONTAINER & SUBSTRAAT", en: "📦 CONTAINER & SUBSTRATE"))
         if !project.recipeName.isEmpty {
-            lines.append("• Bereidingsrecept: \(project.recipeName)")
+            lines.append(t(nl: "• Bereidingsrecept: \(project.recipeName)", en: "• Prep Recipe: \(project.recipeName)"))
         }
-        lines.append("• Type: \(project.containerName.isEmpty ? "Pot / Broedzak" : project.containerName)")
-        lines.append("• Substraat/Graan: \(project.substrateName.isEmpty ? "Roggegraan / CVG" : project.substrateName)")
-        lines.append("• Drooggewicht: \(String(format: "%.0f", project.drySubstrateWeightGrams))g")
+        lines.append(t(nl: "• Type: \(project.containerName.isEmpty ? "Pot / Broedzak" : project.containerName)", en: "• Type: \(project.containerName.isEmpty ? "Jar / Spawn Bag" : project.containerName)"))
+        lines.append(t(nl: "• Substraat/Graan: \(project.substrateName.isEmpty ? "Roggegraan / CVG" : project.substrateName)", en: "• Substrate/Grain: \(project.substrateName.isEmpty ? "Rye Grain / CVG" : project.substrateName)"))
+        lines.append(t(nl: "• Drooggewicht: \(String(format: "%.0f", project.drySubstrateWeightGrams))g", en: "• Dry Weight: \(String(format: "%.0f", project.drySubstrateWeightGrams))g"))
         if !project.spawnToBulkRatio.isEmpty {
             lines.append("• Spawn-Bulk Ratio: \(project.spawnToBulkRatio)")
         }
         lines.append("")
-        lines.append("⚡ STERILISATIE & STATUS")
-        lines.append("• Protocol: \(project.sterilizationNotes.isEmpty ? "Standaard 90m @ 15 PSI" : project.sterilizationNotes)")
-        lines.append("• Fase: \(project.phase.rawValue)")
-        lines.append("• Kolonisatie: \(Int(project.normalizedColonizationPercent))%")
+        lines.append(t(nl: "⚡ STERILISATIE & STATUS", en: "⚡ STERILIZATION & STATUS"))
+        lines.append(t(nl: "• Protocol: \(project.sterilizationNotes.isEmpty ? "Standaard 90m @ 15 PSI" : project.sterilizationNotes)", en: "• Protocol: \(project.sterilizationNotes.isEmpty ? "Standard 90m @ 15 PSI" : project.sterilizationNotes)"))
+        lines.append(t(nl: "• Fase: \(project.phase.localizedTitle(isEnglish: isEnglish))", en: "• Phase: \(project.phase.localizedTitle(isEnglish: isEnglish))"))
+        lines.append(t(nl: "• Kolonisatie: \(Int(project.normalizedColonizationPercent))%", en: "• Colonization: \(Int(project.normalizedColonizationPercent))%"))
         lines.append("")
         if project.latestTempC != nil || project.latestHumidityPct != nil {
-            lines.append("🌡️ LAATSTE METINGEN")
+            lines.append(t(nl: "🌡️ LAATSTE METINGEN", en: "🌡️ LATEST READINGS"))
             if let t = project.latestTempC { lines.append("• Temp: \(String(format: "%.1f°C", t))") }
-            if let h = project.latestHumidityPct { lines.append("• Vocht: \(String(format: "%.0f%%", h))") }
+            if let h = project.latestHumidityPct { lines.append(t(nl: "• Vocht: \(String(format: "%.0f%%", h))", en: "• Humidity: \(String(format: "%.0f%%", h))")) }
             lines.append("")
         }
         if !harvests.isEmpty {
-            lines.append("🍄 OOGST & OPBRENGST")
+            lines.append(t(nl: "🍄 OOGST & OPBRENGST", en: "🍄 HARVEST & YIELD"))
             lines.append("• Flushes: \(harvests.count)")
-            lines.append("• Totaal Vers: \(String(format: "%.1f g", totalWet))")
-            lines.append("• Totaal Gedroogd: \(String(format: "%.2f g", totalDry))")
+            lines.append(t(nl: "• Totaal Vers: \(String(format: "%.1f g", totalWet))", en: "• Total Wet: \(String(format: "%.1f g", totalWet))"))
+            lines.append(t(nl: "• Totaal Gedroogd: \(String(format: "%.2f g", totalDry))", en: "• Total Dry: \(String(format: "%.2f g", totalDry))"))
             if let h1 = harvests.first {
-                lines.append("• Droging: \(h1.dehydratorHours)u @ \(h1.dehydratorTempC)°C")
+                lines.append(t(nl: "• Droging: \(h1.dehydratorHours)u @ \(h1.dehydratorTempC)°C", en: "• Dehydration: \(h1.dehydratorHours)h @ \(h1.dehydratorTempC)°C"))
             }
             lines.append("")
         }
-        lines.append("🔐 VERIFICATIE ID")
+        lines.append(t(nl: "🔐 VERIFICATIE ID", en: "🔐 VERIFICATION ID"))
         lines.append("• \(project.qrCodeID)")
         lines.append("────────────────────────────────────")
         return lines.joined(separator: "\n")
@@ -4632,7 +5188,7 @@ public import Combine
                     skuCode: harvest.skuCode,
                     potencyMultiplier: potency,
                     availableDryGrams: harvest.dryWeightGrams,
-                    storageMethod: "Luchtdichte Pot + Silica",
+                    storageMethod: "Airtight Jar + Silica",
                     qrCodeID: "QR-STASH-" + UUID().uuidString.prefix(8).uppercased()
                 )
                 db.stash.append(newJar)
@@ -4685,11 +5241,11 @@ public import Combine
                 id: project.id,
                 code: code,
                 title: "\(displayTitle(name: project.strainName, sku: project.skuCode)) #\(project.batchNumber)",
-                subtitle: "\(project.phase.rawValue) • \(project.containerName)",
+                subtitle: "\(project.phase.localizedTitle(isEnglish: isEnglish)) • \(project.containerName)",
                 category: t(nl: "Kweekbatch", en: "Grow Batch"),
                 dateCreated: project.startDate,
                 linkedID: project.id,
-                notes: project.substrateName.isEmpty ? "" : "Substraat: \(project.substrateName)",
+                notes: project.substrateName.isEmpty ? "" : t(nl: "Substraat: \(project.substrateName)", en: "Substrate: \(project.substrateName)"),
                 payload: richQR
             ))
         }
@@ -4700,20 +5256,33 @@ public import Combine
             guard !code.isEmpty else { continue }
             seenCodes.insert(code)
             let formattedDate = cult.dateCreated.formatted(date: .numeric, time: .omitted)
-            let richQR = """
+            let locType = localizeCultureType(cult.cultureType)
+            let locStatus = localizeCultureStatus(cult.status)
+            let richQR = t(
+                nl: """
 🍄 MycoLabs Moedercultuur
 Soort: \(displayTitle(name: cult.strainName, sku: cult.skuCode))
-Type: \(cult.cultureType)
+Type: \(locType)
 Generatie: \(cult.generation)
-Status: \(cult.status)
+Status: \(locStatus)
 Aangemaakt: \(formattedDate)
 ID: \(cult.qrCodeID)
+""",
+                en: """
+🍄 MycoLabs Mother Culture
+Strain: \(displayTitle(name: cult.strainName, sku: cult.skuCode))
+Type: \(locType)
+Generation: \(cult.generation)
+Status: \(locStatus)
+Created: \(formattedDate)
+ID: \(cult.qrCodeID)
 """
+            )
             items.append(SavedQRCodeItem(
                 id: cult.id,
                 code: code,
                 title: displayTitle(name: cult.strainName, sku: cult.skuCode),
-                subtitle: "\(cult.cultureType) • \(cult.generation)",
+                subtitle: "\(locType) • \(cult.generation)",
                 category: t(nl: "Cultuur", en: "Culture"),
                 dateCreated: cult.dateCreated,
                 linkedID: cult.id,
@@ -4732,11 +5301,11 @@ ID: \(cult.qrCodeID)
                 id: jar.id,
                 code: code,
                 title: displayTitle(name: jar.strainName, sku: jar.skuCode),
-                subtitle: "\(jar.storageMethod) • \(String(format: "%.1f", jar.availableDryGrams))g",
+                subtitle: "\(localizeStorageMethod(jar.storageMethod)) • \(String(format: "%.1f", jar.availableDryGrams))g",
                 category: t(nl: "Stash Voorraad", en: "Stash Inventory"),
                 dateCreated: jar.lastUpdated,
                 linkedID: jar.id,
-                notes: "\(String(format: "%.1fx", jar.potencyMultiplier)) potentie",
+                notes: t(nl: "\(String(format: "%.1fx", jar.potencyMultiplier)) potentie", en: "\(String(format: "%.1fx", jar.potencyMultiplier)) potency"),
                 payload: payload
             ))
         }
@@ -4746,15 +5315,16 @@ ID: \(cult.qrCodeID)
             let code = sup.qrCodeID.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !code.isEmpty else { continue }
             seenCodes.insert(code)
+            let locUnit = localizeUnit(sup.unit)
             items.append(SavedQRCodeItem(
                 id: sup.id,
                 code: code,
                 title: sup.name,
-                subtitle: "\(sup.category) • \(String(format: "%.1f %@", sup.quantity, sup.unit))",
+                subtitle: "\(localizeSupplyCategory(sup.category)) • \(String(format: "%.1f %@", sup.quantity, locUnit))",
                 category: t(nl: "Lab Voorraad", en: "Lab Supply"),
                 dateCreated: Date(),
                 linkedID: sup.id,
-                notes: "Min. drempel: \(String(format: "%.1f %@", sup.minThreshold, sup.unit))",
+                notes: t(nl: "Min. drempel: \(String(format: "%.1f %@", sup.minThreshold, locUnit))", en: "Min. threshold: \(String(format: "%.1f %@", sup.minThreshold, locUnit))"),
                 payload: code
             ))
         }

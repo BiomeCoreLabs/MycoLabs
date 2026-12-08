@@ -58,6 +58,7 @@ struct CreateBatchSheetView: View {
     @State private var selectedRecipeID: UUID? = nil
     @State private var containerName: String = ""
     @State private var substrateName: String = ""
+    @State private var shelfLocation: String = ""
     @State private var spawnToBulkRatio: String = ""
     @State private var drySubstrateWeight: String = ""
     @State private var sterilizationNotes: String = ""
@@ -268,7 +269,7 @@ struct CreateBatchSheetView: View {
                     Picker(store.t(nl: "Kies Bereidingsrecept", en: "Choose Preparation Recipe"), selection: $selectedRecipeID) {
                         Text(store.t(nl: "Geen / Handmatige invoer", en: "None / Manual entry")).tag(UUID?.none)
                         ForEach(store.db.preparationRecipes) { r in
-                            Text("\(r.name) (\(r.category))").tag(UUID?.some(r.id))
+                            Text("\(r.name) (\(store.localizeRecipeCategory(r.category)))").tag(UUID?.some(r.id))
                         }
                     }
                     .onChange(of: selectedRecipeID) { _, newID in
@@ -292,7 +293,7 @@ struct CreateBatchSheetView: View {
                                     .font(.subheadline.bold())
                                     .foregroundColor(MycoTheme.green)
                                 Spacer()
-                                Text(recipe.category)
+                                Text(store.localizeRecipeCategory(recipe.category))
                                     .font(.system(size: 11, weight: .bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
@@ -331,7 +332,7 @@ struct CreateBatchSheetView: View {
                                             .font(.caption)
                                             .foregroundColor(MycoTheme.textSecondary)
                                         Spacer()
-                                        Text("\(String(format: scaledAmount.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", scaledAmount)) \(ing.unit)")
+                                        Text("\(String(format: scaledAmount.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", scaledAmount)) \(store.localizeUnit(ing.unit))")
                                             .font(.system(.caption, design: .monospaced).bold())
                                             .foregroundColor(.white)
                                     }
@@ -351,6 +352,11 @@ struct CreateBatchSheetView: View {
                         }
                     }
                     TextField(store.t(nl: "Container (bijv. 1L Pot, Monotub, Growbag)", en: "Container (e.g. 1L Jar, Monotub, Grow Bag)"), text: $containerName)
+                    HStack {
+                        Image(systemName: "square.grid.3x3.topleft.filled")
+                            .foregroundColor(MycoTheme.blue)
+                        TextField(store.t(nl: "Schap / Rij (bijv. Schap 2, Rij B)", en: "Shelf / Row (e.g. Shelf 2, Row B)"), text: $shelfLocation)
+                    }
                     
                     let substrates = store.db.presets.filter { $0.category == .substrate || $0.category == .grain }
                     if !substrates.isEmpty {
@@ -378,7 +384,7 @@ struct CreateBatchSheetView: View {
                         Picker(store.t(nl: "Kies Sterilisatie Preset", en: "Choose Sterilization Preset"), selection: $sterilizationNotes) {
                             Text(store.t(nl: "Handmatig / Geen", en: "Manual / None")).tag("")
                             ForEach(sterilizations) { s in
-                                Text("\(s.name) (\(s.durationMinutes)m - \(s.pressureOrNotes))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
+                                Text("\(s.name) (\(s.durationMinutes)m - \(store.localizePresetNotes(s.pressureOrNotes)))").tag("\(s.name): \(s.durationMinutes)m @ \(s.pressureOrNotes)")
                             }
                         }
                     }
@@ -407,8 +413,8 @@ struct CreateBatchSheetView: View {
                                             .foregroundColor(.white)
                                         if let sup = matchingSupply {
                                             Text(store.t(
-                                                nl: "Voorraad: \(String(format: "%.1f", sup.quantity)) \(sup.unit)",
-                                                en: "In stock: \(String(format: "%.1f", sup.quantity)) \(sup.unit)"
+                                                nl: "Voorraad: \(String(format: "%.1f", sup.quantity)) \(store.localizeUnit(sup.unit))",
+                                                en: "In stock: \(String(format: "%.1f", sup.quantity)) \(store.localizeUnit(sup.unit))"
                                             ))
                                             .font(.caption2)
                                             .foregroundColor(sup.quantity < totalDeduct ? MycoTheme.red : MycoTheme.textSecondary)
@@ -419,7 +425,7 @@ struct CreateBatchSheetView: View {
                                         }
                                     }
                                     Spacer()
-                                    Text("-\(String(format: totalDeduct.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", totalDeduct)) \(ing.unit)")
+                                    Text("-\(String(format: totalDeduct.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", totalDeduct)) \(store.localizeUnit(ing.unit))")
                                         .font(.system(.caption, design: .monospaced).bold())
                                         .foregroundColor(matchingSupply.map { $0.quantity < totalDeduct ? MycoTheme.red : MycoTheme.amber } ?? MycoTheme.textSecondary)
                                 }
@@ -431,7 +437,7 @@ struct CreateBatchSheetView: View {
                             Picker(store.t(nl: "Kies Grondstof", en: "Choose Supply Item"), selection: $selectedSupplyID) {
                                 Text(store.t(nl: "Selecteer voorraad...", en: "Select item...")).tag(UUID?.none)
                                 ForEach(store.db.supplies) { item in
-                                    Text("\(item.name) (Huidig: \(String(format: "%.1f", item.quantity)) \(item.unit))").tag(UUID?.some(item.id))
+                                    Text("\(item.name) (\(store.t(nl: "Huidig", en: "Current")): \(String(format: "%.1f", item.quantity)) \(store.localizeUnit(item.unit)))").tag(UUID?.some(item.id))
                                 }
                             }
                             if let selId = selectedSupplyID, let item = store.db.supplies.first(where: { $0.id == selId }) {
@@ -442,7 +448,7 @@ struct CreateBatchSheetView: View {
                                         .keyboardType(.decimalPad)
                                         .multilineTextAlignment(.trailing)
                                         .frame(width: 80)
-                                    Text(item.unit)
+                                    Text(store.localizeUnit(item.unit))
                                         .foregroundColor(MycoTheme.textSecondary)
                                 }
                                 let totalDeduct = deductAmountPerBatch * Double(batchQuantity)
@@ -451,7 +457,7 @@ struct CreateBatchSheetView: View {
                                         .font(.caption)
                                         .foregroundColor(MycoTheme.textSecondary)
                                     Spacer()
-                                    Text("-\(String(format: "%.1f", totalDeduct)) \(item.unit)")
+                                    Text("-\(String(format: "%.1f", totalDeduct)) \(store.localizeUnit(item.unit))")
                                         .font(.system(.caption, design: .monospaced).bold())
                                         .foregroundColor(item.quantity < totalDeduct ? MycoTheme.red : MycoTheme.amber)
                                 }
@@ -520,7 +526,7 @@ struct CreateBatchSheetView: View {
             effectiveSpecies = "Psilocybe cubensis"
         } else if species == "Anders / Zelf typen..." {
             let trimmed = customSpecies.trimmingCharacters(in: .whitespacesAndNewlines)
-            effectiveSpecies = trimmed.isEmpty ? "Eigen Soort" : trimmed
+            effectiveSpecies = trimmed.isEmpty ? store.t(nl: "Eigen Soort", en: "Custom Species") : trimmed
         } else {
             effectiveSpecies = species
         }
@@ -563,14 +569,15 @@ struct CreateBatchSheetView: View {
                 parentCultureLabel: parentCultureLabel,
                 qrCodeID: qrID,
                 recipeID: selectedRecipeID,
-                recipeName: recipeName
+                recipeName: recipeName,
+                shelfLocation: shelfLocation.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             store.db.projects.insert(newProj, at: 0)
             
             let richQRText = store.generateTransparentProcessReport(for: newProj)
             generated.append((
                 title: "\(store.displayTitle(name: cleanStrain, sku: sku)) #\(batchNum)",
-                subtitle: "\(selectedPhase.rawValue) • \(containerName.isEmpty ? "Pot/Tub" : containerName)",
+                subtitle: "\(selectedPhase.localized(isEnglish: store.isEnglish)) • \(containerName.isEmpty ? store.t(nl: "Pot/Tub", en: "Jar/Tub") : store.localizePresetName(containerName))",
                 date: formattedDate,
                 qr: richQRText
             ))
@@ -600,10 +607,11 @@ struct CreateBatchSheetView: View {
            let sIdx = store.db.supplies.firstIndex(where: { $0.id == selId }) {
             let totalDeduct = deductAmountPerBatch * Double(batchQuantity)
             store.db.supplies[sIdx].quantity = max(0, store.db.supplies[sIdx].quantity - totalDeduct)
+            let localizedUnit = store.localizeUnit(store.db.supplies[sIdx].unit)
             MycoSyncManager.shared.triggerToast(
                 message: store.t(
-                    nl: "\(String(format: "%.1f", totalDeduct)) \(store.db.supplies[sIdx].unit) afgeboekt van \(store.db.supplies[sIdx].name)",
-                    en: "Deducted \(String(format: "%.1f", totalDeduct)) \(store.db.supplies[sIdx].unit) from \(store.db.supplies[sIdx].name)"
+                    nl: "\(String(format: "%.1f", totalDeduct)) \(localizedUnit) afgeboekt van \(store.db.supplies[sIdx].name)",
+                    en: "Deducted \(String(format: "%.1f", totalDeduct)) \(localizedUnit) from \(store.db.supplies[sIdx].name)"
                 )
             )
         }
@@ -652,6 +660,19 @@ struct ProjectDetailView: View {
                                         Text("\(store.displayTitle(name: project.strainName, sku: project.skuCode)) #\(project.batchNumber)")
                                             .font(.title3.bold())
                                             .foregroundColor(.white)
+                                        if !project.shelfLocation.isEmpty {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "square.grid.3x3.topleft.filled")
+                                                    .font(.caption2)
+                                                Text(project.shelfLocation)
+                                                    .font(.caption2.bold())
+                                            }
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background(MycoTheme.blue.opacity(0.15))
+                                            .foregroundColor(MycoTheme.blue)
+                                            .cornerRadius(6)
+                                        }
                                         Picker(store.t(nl: "Fase", en: "Phase"), selection: $store.db.projects[idx].phase) {
                                             ForEach(GrowPhase.allCases, id: \.self) { phase in
                                                 Text(phase.localized(isEnglish: store.isEnglish)).tag(phase)
@@ -682,11 +703,11 @@ struct ProjectDetailView: View {
                                                 Text(String(format: "%.1f%% BE", be))
                                                     .font(.system(.subheadline, design: .monospaced).bold())
                                                     .foregroundColor(.white)
-                                                Text(be >= 100 ? "🏆 Master Yield" : (be >= 70 ? "⚡ Hoge Opbrengst" : "🌱 Stabiel"))
+                                                Text(be >= 100 ? store.t(nl: "🏆 Master Opbrengst", en: "🏆 Master Yield") : (be >= 70 ? store.t(nl: "⚡ Hoge Opbrengst", en: "⚡ High Yield") : store.t(nl: "🌱 Stabiel", en: "🌱 Stable")))
                                                     .font(.caption2.bold())
                                                     .foregroundColor(be >= 100 ? MycoTheme.green : (be >= 70 ? MycoTheme.amber : MycoTheme.blue))
                                             }
-                                            Text("\(flushesCount) \(flushesCount == 1 ? "flush" : "flushes") • \(String(format: "%.0fg vers / %.1fg droog", totalWet, totalDry))")
+                                            Text("\(flushesCount) \(flushesCount == 1 ? "flush" : "flushes") • \(String(format: store.t(nl: "%.0fg vers / %.1fg droog", en: "%.0fg fresh / %.1fg dry"), totalWet, totalDry))")
                                                 .font(.caption2)
                                                 .foregroundColor(MycoTheme.textSecondary)
                                         }
@@ -829,7 +850,7 @@ struct ProjectDetailView: View {
                                                         MycoSyncManager.shared.sendSyncPayload(reason: "tags_updated")
                                                     }
                                                 } label: {
-                                                    Text(chip)
+                                                    Text(store.localizeProjectTag(chip))
                                                         .font(.system(size: 11, weight: isSelected ? .bold : .medium))
                                                         .padding(.horizontal, 8)
                                                         .padding(.vertical, 4)
@@ -881,7 +902,7 @@ struct ProjectDetailView: View {
                         }
                         
                         // Segmented Control
-                        Picker("Sectie", selection: $selectedSection) {
+                        Picker(store.t(nl: "Sectie", en: "Section"), selection: $selectedSection) {
                             Text(store.t(nl: "Tijdlijn", en: "Timeline")).tag(0)
                             Text(store.t(nl: "Oogst & Droog", en: "Harvest & Dry")).tag(1)
                             Text(store.t(nl: "Setup & Info", en: "Setup & Info")).tag(2)
@@ -985,7 +1006,7 @@ struct ProjectDetailView: View {
                         let richQR = store.generateTransparentProcessReport(for: project)
                         QRLabelStudioView(labels: [(
                             title: "\(store.displayTitle(name: project.strainName, sku: project.skuCode)) #\(project.batchNumber)",
-                            subtitle: "\(project.phase.rawValue) • \(project.containerName)",
+                            subtitle: "\(project.phase.localized(isEnglish: store.isEnglish)) • \(store.localizePresetName(project.containerName))",
                             date: formattedDate,
                             qr: richQR
                         )])
@@ -1013,7 +1034,7 @@ struct ProjectDetailView: View {
                 }
 
             } else {
-                Text("Batch niet gevonden")
+                Text(store.t(nl: "Batch niet gevonden", en: "Batch not found"))
                     .foregroundColor(.white)
             }
         }
@@ -1042,7 +1063,7 @@ struct ProjectDetailView: View {
             actionType: action,
             temperatureC: project.latestTempC,
             humidityPct: project.latestHumidityPct,
-            notes: "Snel gelogd vanaf projectkaart."
+            notes: store.t(nl: "Snel gelogd vanaf projectkaart.", en: "Quick logged from project card.")
         )
         store.db.logs.insert(log, at: 0)
         store.save()
@@ -1242,11 +1263,11 @@ struct ProjectDetailView: View {
                                 Image(systemName: "drop.fill")
                                     .foregroundColor(MycoTheme.blue)
                                 if let hum = store.latestSensorHumidityPct {
-                                    Text(String(format: "%.0f%% RV", hum))
+                                    Text(String(format: store.t(nl: "%.0f%% RV", en: "%.0f%% RH"), hum))
                                         .font(.system(.subheadline, design: .monospaced).bold())
                                         .foregroundColor(.white)
                                 } else {
-                                    Text("--% RV")
+                                    Text(store.t(nl: "--% RV", en: "--% RH"))
                                         .font(.system(.subheadline, design: .monospaced))
                                         .foregroundColor(MycoTheme.textSecondary)
                                 }
@@ -1259,7 +1280,7 @@ struct ProjectDetailView: View {
                         
                         // CO2
                         VStack(spacing: 4) {
-                            Text("CO₂ Waarde")
+                            Text(store.t(nl: "CO₂ Waarde", en: "CO₂ Level"))
                                 .font(.caption2)
                                 .foregroundColor(MycoTheme.textSecondary)
                             HStack(spacing: 2) {
@@ -1377,7 +1398,7 @@ struct ProjectDetailView: View {
                                     Text(String(format: "Temp: %.1f°C", t))
                                 }
                                 if let h = log.humidityPct {
-                                    Text(String(format: "RV: %.0f%%", h))
+                                    Text(String(format: store.t(nl: "RV: %.0f%%", en: "RH: %.0f%%"), h))
                                 }
                             }
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -1578,8 +1599,8 @@ struct ProjectDetailView: View {
                                     icon: cult.cultureType.lowercased().contains("lc") || cult.cultureType.lowercased().contains("liquid") ? "drop.fill" : (cult.cultureType.lowercased().contains("agar") ? "circle.circle.fill" : "allergens"),
                                     badge: cult.generation,
                                     title: cult.strainName,
-                                    subtitle: "\(cult.cultureType) • \(cult.mediaName.isEmpty ? "Standaard media" : cult.mediaName)",
-                                    status: cult.status,
+                                    subtitle: "\(store.localizeCultureType(cult.cultureType)) • \(cult.mediaName.isEmpty ? store.t(nl: "Standaard media", en: "Standard media") : store.localizeCultureMedia(cult.mediaName))",
+                                    status: store.localizeCultureStatus(cult.status),
                                     isCurrent: false,
                                     color: MycoTheme.blue
                                 )
@@ -1590,10 +1611,10 @@ struct ProjectDetailView: View {
                             if ancestors.isEmpty && !project.parentCultureLabel.isEmpty {
                                 lineageNodeView(
                                     icon: "allergens",
-                                    badge: "Ouder",
+                                    badge: store.t(nl: "Ouder", en: "Parent"),
                                     title: project.parentCultureLabel,
                                     subtitle: store.t(nl: "Geregistreerde Herkomst", en: "Registered Origin"),
-                                    status: "Referentie",
+                                    status: store.t(nl: "Referentie", en: "Reference"),
                                     isCurrent: false,
                                     color: MycoTheme.amber
                                 )
@@ -1607,8 +1628,8 @@ struct ProjectDetailView: View {
                             icon: "leaf.fill",
                             badge: "Batch #\(project.batchNumber)",
                             title: "\(store.displayTitle(name: project.strainName, sku: project.skuCode))",
-                            subtitle: "\(project.phase.rawValue) • \(project.containerName) (\(Int(project.normalizedColonizationPercent))% kolonisatie)",
-                            status: project.tags.isEmpty ? "Actieve Kweekbatch" : project.tags.joined(separator: " • "),
+                            subtitle: "\(project.phase.localized(isEnglish: store.isEnglish)) • \(store.localizePresetName(project.containerName)) (\(Int(project.normalizedColonizationPercent))% \(store.t(nl: "kolonisatie", en: "colonization")))",
+                            status: project.tags.isEmpty ? store.t(nl: "Actieve Kweekbatch", en: "Active Grow Batch") : project.tags.map { store.localizeProjectTag($0) }.joined(separator: " • "),
                             isCurrent: true,
                             color: project.phase.color
                         )
@@ -1622,9 +1643,9 @@ struct ProjectDetailView: View {
                                 lineageNodeView(
                                     icon: "sparkles",
                                     badge: "Flush #\(f.flushNumber)",
-                                    title: String(format: "%.1f g nat / %.2f g droog", f.wetWeightGrams, f.dryWeightGrams),
-                                    subtitle: "\(f.harvestDate.formatted(date: .numeric, time: .omitted)) • \(String(format: "%.1f%%", f.moistureLossPct)) vochtverlies",
-                                    status: "Oogst Voltooid",
+                                    title: String(format: store.t(nl: "%.1f g nat / %.2f g droog", en: "%.1f g wet / %.2f g dry"), f.wetWeightGrams, f.dryWeightGrams),
+                                    subtitle: "\(f.harvestDate.formatted(date: .numeric, time: .omitted)) • \(String(format: "%.1f%%", f.moistureLossPct)) \(store.t(nl: "vochtverlies", en: "moisture loss"))",
+                                    status: store.t(nl: "Oogst Voltooid", en: "Harvest Completed"),
                                     isCurrent: false,
                                     color: MycoTheme.green
                                 )
@@ -1825,7 +1846,7 @@ struct LinkParentCultureSheetView: View {
                                         Text(culture.strainName)
                                             .font(.headline)
                                             .foregroundColor(.white)
-                                        Text("\(culture.cultureType) • \(culture.mediaName.isEmpty ? "Geen media" : culture.mediaName)")
+                                        Text("\(store.localizeCultureType(culture.cultureType)) • \(culture.mediaName.isEmpty ? store.t(nl: "Geen media", en: "No media") : store.localizeCultureMedia(culture.mediaName))")
                                             .font(.caption)
                                             .foregroundColor(MycoTheme.textSecondary)
                                     }
@@ -1885,7 +1906,7 @@ struct AddLogSheetView: View {
     
     var effectiveAction: String {
         actionType == "Anders / Zelf typen..."
-            ? (customAction.trimmingCharacters(in: .whitespaces).isEmpty ? "Aangepaste Actie" : customAction)
+            ? (customAction.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "Aangepaste Actie", en: "Custom Action") : customAction)
             : actionType
     }
     
@@ -1934,7 +1955,7 @@ struct AddLogSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Annuleer") { dismiss() }
+                    Button(store.t(nl: "Annuleer", en: "Cancel")) { dismiss() }
                 }
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
@@ -2004,7 +2025,7 @@ struct AddHarvestSheetView: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 90)
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
                     
@@ -2014,7 +2035,7 @@ struct AddHarvestSheetView: View {
                             .foregroundColor(MycoTheme.textSecondary)
                         Picker(store.t(nl: "Vochtverlies", en: "Moisture Loss"), selection: $moistureRatioPercent) {
                             Text("90%").tag(90.0)
-                            Text("91% (Norm)").tag(91.0)
+                            Text(store.t(nl: "91% (Norm)", en: "91% (Std)")).tag(91.0)
                             Text("92%").tag(92.0)
                             Text("93%").tag(93.0)
                         }
@@ -2029,7 +2050,7 @@ struct AddHarvestSheetView: View {
                                 Text(store.t(nl: "✨ Geschat drooggewicht (~\(Int(moistureRatioPercent))% vocht):", en: "✨ Estimated dry weight (~\(Int(moistureRatioPercent))% water):"))
                                     .font(.caption)
                                     .foregroundColor(MycoTheme.green)
-                                Text(String(format: "%.1f gram cracker-dry", estimatedDry))
+                                Text(String(format: store.t(nl: "%.1f gram cracker-dry", en: "%.1f grams cracker-dry"), estimatedDry))
                                     .font(.caption.bold())
                                     .foregroundColor(.white)
                             }
@@ -2055,7 +2076,7 @@ struct AddHarvestSheetView: View {
                                 Text(store.t(nl: "✨ Geschat vers geoogst:", en: "✨ Estimated fresh harvest:"))
                                     .font(.caption)
                                     .foregroundColor(MycoTheme.amber)
-                                Text(String(format: "%.1f gram vers", estimatedWet))
+                                Text(String(format: store.t(nl: "%.1f gram vers", en: "%.1f grams fresh"), estimatedWet))
                                     .font(.caption.bold())
                                     .foregroundColor(.white)
                             }
@@ -2463,7 +2484,7 @@ struct AddCultureSheetView: View {
                             let effectiveSpecies: String
                             if species == "Anders / Zelf typen..." {
                                 let trimmed = customSpecies.trimmingCharacters(in: .whitespacesAndNewlines)
-                                effectiveSpecies = trimmed.isEmpty ? "Eigen Soort" : trimmed
+                                effectiveSpecies = trimmed.isEmpty ? store.t(nl: "Eigen Soort", en: "Custom Species") : trimmed
                             } else {
                                 effectiveSpecies = species
                             }
@@ -2512,7 +2533,7 @@ struct AddStashJarSheet: View {
     
     var effectiveStorage: String {
         storageMethod == "Anders / Zelf typen..."
-            ? (customStorage.trimmingCharacters(in: .whitespaces).isEmpty ? "Eigen Bewaarwijze" : customStorage)
+            ? (customStorage.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "Eigen Bewaarwijze", en: "Custom Storage Method") : customStorage)
             : storageMethod
     }
     
@@ -2537,7 +2558,7 @@ struct AddStashJarSheet: View {
                 
                 Section(store.t(nl: "Bewaarwijze", en: "Storage Method")) {
                     Picker(store.t(nl: "Methode", en: "Method"), selection: $storageMethod) {
-                        ForEach(storageMethods, id: \.self) { m in Text(m).tag(m) }
+                        ForEach(storageMethods, id: \.self) { m in Text(store.localizeStorageMethod(m)).tag(m) }
                     }
                     if storageMethod == "Anders / Zelf typen..." {
                         TextField(store.t(nl: "Typ eigen bewaarwijze...", en: "Type custom storage method..."), text: $customStorage)
@@ -2600,13 +2621,13 @@ struct AddLabSupplySheet: View {
     
     var effectiveCategory: String {
         category == "Anders / Zelf typen..."
-            ? (customCategory.trimmingCharacters(in: .whitespaces).isEmpty ? "Diversen" : customCategory)
+            ? (customCategory.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "Diversen", en: "Miscellaneous") : customCategory)
             : category
     }
     
     var effectiveUnit: String {
         unit == "Anders / Zelf typen..."
-            ? (customUnit.trimmingCharacters(in: .whitespaces).isEmpty ? "eenheid" : customUnit)
+            ? (customUnit.trimmingCharacters(in: .whitespaces).isEmpty ? store.t(nl: "eenheid", en: "unit") : customUnit)
             : unit
     }
     
@@ -2626,7 +2647,7 @@ struct AddLabSupplySheet: View {
                 Section(store.t(nl: "Voorraad & Eenheid", en: "Inventory & Unit")) {
                     TextField(store.t(nl: "Hoeveelheid", en: "Quantity"), text: $quantity).keyboardType(.decimalPad)
                     Picker(store.t(nl: "Eenheid", en: "Unit"), selection: $unit) {
-                        ForEach(units, id: \.self) { u in Text(u).tag(u) }
+                        ForEach(units, id: \.self) { u in Text(store.localizeUnit(u)).tag(u) }
                     }
                     if unit == "Anders / Zelf typen..." {
                         TextField(store.t(nl: "Typ eigen eenheid...", en: "Type custom unit..."), text: $customUnit)
@@ -2742,7 +2763,7 @@ struct DeductSupplySheet: View {
                             Text(item.name)
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("\(item.category) • Huidige voorraad: \(store.formatQuantity(item.quantity, unit: item.unit))")
+                            Text("\(store.localizeSupplyCategory(item.category)) • \(store.t(nl: "Huidige voorraad:", en: "Current stock:")) \(store.formatQuantity(item.quantity, unit: item.unit))")
                                 .font(.caption)
                                 .foregroundColor(MycoTheme.textSecondary)
                         }
@@ -2807,7 +2828,7 @@ struct DeductSupplySheet: View {
                                     Text(store.t(nl: "Zak #\(idx + 1)", en: "Bag #\(idx + 1)"))
                                         .font(.subheadline.bold())
                                     Spacer()
-                                    Text("\(String(format: "%.0f", w)) gram")
+                                    Text("\(String(format: "%.0f", w)) \(store.t(nl: "gram", en: "grams"))")
                                         .font(.system(.subheadline, design: .monospaced))
                                         .foregroundColor(MycoTheme.green)
                                     Button(role: .destructive) {
@@ -2838,7 +2859,7 @@ struct DeductSupplySheet: View {
                             HStack {
                                 Text(store.t(nl: "Totaal Gewicht:", en: "Total Weight:"))
                                 Spacer()
-                                Text("\(String(format: "%.0f", totalGramsCalculated)) gram (\(String(format: "%.2f", totalDeductionInItemUnit)) \(item.unit))")
+                                Text("\(String(format: "%.0f", totalGramsCalculated)) \(store.t(nl: "gram", en: "grams")) (\(String(format: "%.2f", totalDeductionInItemUnit)) \(store.localizeUnit(item.unit)))")
                                     .font(.system(.subheadline, design: .monospaced).bold())
                                     .foregroundColor(MycoTheme.amber)
                             }
@@ -2846,7 +2867,7 @@ struct DeductSupplySheet: View {
                             HStack {
                                 Text(store.t(nl: "Aantal Af te Boeken:", en: "Quantity to Deduct:"))
                                 Spacer()
-                                Text("\(Int(totalDeductionInItemUnit)) \(item.unit)")
+                                Text("\(Int(totalDeductionInItemUnit)) \(store.localizeUnit(item.unit))")
                                     .font(.system(.subheadline, design: .monospaced).bold())
                                     .foregroundColor(MycoTheme.amber)
                             }
@@ -2890,7 +2911,7 @@ struct DeductSupplySheet: View {
                         } label: {
                             HStack {
                                 Image(systemName: "checkmark.circle.fill")
-                                Text(createBatches ? store.t(nl: "Boek Af & Maak \(portionMode == 0 ? equalCount : customBags.count) Kweekbatches", en: "Deduct & Create \(portionMode == 0 ? equalCount : customBags.count) Grow Batches") : store.t(nl: "Boek \(String(format: "%.2f", totalDeductionInItemUnit)) \(item.unit) Af", en: "Deduct \(String(format: "%.2f", totalDeductionInItemUnit)) \(item.unit)"))
+                                Text(createBatches ? store.t(nl: "Boek Af & Maak \(portionMode == 0 ? equalCount : customBags.count) Kweekbatches", en: "Deduct & Create \(portionMode == 0 ? equalCount : customBags.count) Grow Batches") : store.t(nl: "Boek \(String(format: "%.2f", totalDeductionInItemUnit)) \(store.localizeUnit(item.unit)) Af", en: "Deduct \(String(format: "%.2f", totalDeductionInItemUnit)) \(store.localizeUnit(item.unit))"))
                             }
                             .font(.headline)
                             .foregroundColor(.white)
@@ -2902,7 +2923,7 @@ struct DeductSupplySheet: View {
                 } else if mode == 1 {
                     // TAB 2: SNEL VERBRUIK
                     Section(store.t(nl: "Snel Afboeken", en: "Quick Deduct")) {
-                        TextField(store.t(nl: "Hoeveelheid afboeken in \(item.unit) (bijv. 0.4 of 250)", en: "Amount to deduct in \(item.unit) (e.g. 0.4 or 250)"), text: $quickDeductAmountText)
+                        TextField(store.t(nl: "Hoeveelheid afboeken in \(store.localizeUnit(item.unit)) (bijv. 0.4 of 250)", en: "Amount to deduct in \(store.localizeUnit(item.unit)) (e.g. 0.4 or 250)"), text: $quickDeductAmountText)
                             .keyboardType(.decimalPad)
                         
                         if isKg {
@@ -2958,7 +2979,7 @@ struct DeductSupplySheet: View {
                 } else {
                     // TAB 3: AANVULLEN
                     Section(store.t(nl: "Voorraad Aanvullen", en: "Restock Inventory")) {
-                        TextField(store.t(nl: "Aantal \(item.unit) toevoegen", en: "Amount of \(item.unit) to add"), text: $replenishAmountText)
+                        TextField(store.t(nl: "Aantal \(store.localizeUnit(item.unit)) toevoegen", en: "Amount of \(store.localizeUnit(item.unit)) to add"), text: $replenishAmountText)
                             .keyboardType(.decimalPad)
                     }
                     
@@ -2993,6 +3014,7 @@ struct DeductSupplySheet: View {
             .sheet(item: $activeLabels, onDismiss: { dismiss() }) { wrapper in
                 NavigationStack {
                     QRLabelStudioView(labels: wrapper.labels)
+                        .environmentObject(store)
                 }
             }
         }
@@ -3011,7 +3033,7 @@ struct DeductSupplySheet: View {
                     StrainModel(
                         name: cleanStrain,
                         skuCode: store.nextSKU(prefix: "STR"),
-                        species: "Eigen Soort",
+                        species: store.t(nl: "Eigen Soort", en: "Custom Species"),
                         potencyMultiplier: 1.0,
                         notes: ""
                     )
@@ -3038,9 +3060,9 @@ struct DeductSupplySheet: View {
                     batchNumber: batchNum,
                     phase: isAllInOne ? .bulk : .spawn,
                     colonizationPercent: 0.0,
-                    containerName: containerName.isEmpty ? (isAllInOne ? "Alles-in-één Zak" : "Broedzak") : containerName,
+                    containerName: containerName.isEmpty ? (isAllInOne ? store.t(nl: "Alles-in-één Zak", en: "All-in-One Bag") : store.t(nl: "Broedzak", en: "Spawn Bag")) : containerName,
                     substrateName: item.name,
-                    spawnToBulkRatio: isAllInOne ? "1:2 (Alles-in-één)" : "100% Graan",
+                    spawnToBulkRatio: isAllInOne ? store.t(nl: "1:2 (Alles-in-één)", en: "1:2 (All-in-One)") : store.t(nl: "100% Graan", en: "100% Grain"),
                     drySubstrateWeightGrams: isPieces ? 1000 : weight,
                     sterilizationNotes: sterilizationProtocol,
                     parentCultureLabel: "",
@@ -3051,7 +3073,7 @@ struct DeductSupplySheet: View {
                 let report = store.generateTransparentProcessReport(for: newProj)
                 generatedLabels.append((
                     title: "\(store.displayTitle(name: cleanStrain, sku: sku)) #\(batchNum)",
-                    subtitle: "\(newProj.phase.rawValue) • \(String(format: "%.0f", newProj.drySubstrateWeightGrams))g",
+                    subtitle: "\(newProj.phase.localized(isEnglish: store.isEnglish)) • \(String(format: "%.0f", newProj.drySubstrateWeightGrams))g",
                     date: formattedDate,
                     qr: report
                 ))
@@ -3068,6 +3090,7 @@ struct DeductSupplySheet: View {
 
 // MARK: - SCANNED PROCES-DOSSIER WEERGAVE
 struct ScannedDossierSheetView: View {
+    @EnvironmentObject var store: MycoStore
     @Environment(\.dismiss) private var dismiss
     let rawText: String
     
@@ -3080,10 +3103,10 @@ struct ScannedDossierSheetView: View {
                             .font(.system(size: 36))
                             .foregroundColor(MycoTheme.green)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Geverifieerd MycoLabs Procesdossier")
+                            Text(store.t(nl: "Geverifieerd MycoLabs Procesdossier", en: "Verified MycoLabs Process Dossier"))
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("Volledige herkomst en laboratorium-parameters")
+                            Text(store.t(nl: "Volledige herkomst en laboratorium-parameters", en: "Full lineage and laboratory parameters"))
                                 .font(.caption)
                                 .foregroundColor(MycoTheme.textSecondary)
                         }
@@ -3103,11 +3126,11 @@ struct ScannedDossierSheetView: View {
                 .padding(16)
             }
             .background(MycoTheme.bg)
-            .navigationTitle("Lab Dossier")
+            .navigationTitle(store.t(nl: "Lab Dossier", en: "Lab Dossier"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Klaar") { dismiss() }
+                    Button(store.t(nl: "Klaar", en: "Done")) { dismiss() }
                 }
                 ToolbarItem(placement: .navigationBarLeading) {
                     ShareLink(item: rawText) {
@@ -3161,7 +3184,7 @@ struct LabTimerRowView: View {
                     Text(timerItem.label)
                         .font(.caption.bold())
                         .foregroundColor(.white)
-                    Text("\(timerItem.totalMinutes) minuten totaal")
+                    Text(store.t(nl: "\(timerItem.totalMinutes) minuten totaal", en: "\(timerItem.totalMinutes) minutes total"))
                         .font(.system(size: 10))
                         .foregroundColor(MycoTheme.textSecondary)
                 }
@@ -3171,7 +3194,7 @@ struct LabTimerRowView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "bell.badge.fill")
                             .foregroundColor(MycoTheme.green)
-                        Text("AFGELOPEN!")
+                        Text(store.t(nl: "AFGELOPEN!", en: "FINISHED!"))
                             .font(.system(.caption, design: .monospaced).bold())
                             .foregroundColor(MycoTheme.green)
                     }
@@ -3267,6 +3290,52 @@ struct MycoAIRecipeEngine {
         
         var id: String { rawValue }
         
+        func localizedName(isEnglish: Bool) -> String {
+            guard isEnglish else { return rawValue }
+            switch self {
+            case .substrate: return "Substrate & Bulk"
+            case .agar: return "Agar Nutrient Media"
+            case .liquidCulture: return "Liquid Culture (LC)"
+            case .grain: return "Grain Spawn"
+            case .hardwood: return "Hardwood / Masters Mix"
+            }
+        }
+        
+        static func localizedIngredientName(_ ingredient: String, isEnglish: Bool) -> String {
+            guard isEnglish else { return ingredient }
+            switch ingredient {
+            case "Kokosvezel (Coir)": return "Coco Coir"
+            case "Vermiculiet": return "Vermiculite"
+            case "Gips (Calcium)": return "Gypsum (Calcium)"
+            case "Koffiedik": return "Spent Coffee Grounds"
+            case "Paardenmest": return "Horse Manure"
+            case "Wormencompost": return "Worm Castings"
+            case "Stro": return "Straw"
+            case "Kalk": return "Hydrated Lime"
+            case "Agar-agar poeder", "Agar-Agar Poeder": return "Agar-Agar Powder"
+            case "Moutextract (LME)": return "Malt Extract (LME)"
+            case "Licht Moutextract (LME)": return "Light Malt Extract (LME)"
+            case "Dextrose / Glucose": return "Dextrose / Glucose"
+            case "Aardappelvlokken (PDA)": return "Potato Flakes (PDA)"
+            case "Pepton": return "Peptone"
+            case "Gistextract": return "Yeast Extract"
+            case "Actieve Kool": return "Activated Charcoal"
+            case "Water": return "Water"
+            case "Honing": return "Honey"
+            case "Karo Maisstroop": return "Karo Corn Syrup"
+            case "Dextrose": return "Dextrose"
+            case "Haver (Oats)": return "Oats"
+            case "Rogge (Rye)": return "Rye"
+            case "Tarwe (Wheat)": return "Wheat"
+            case "Popcorn": return "Popcorn"
+            case "Vogelzaad (WBS)": return "Wild Bird Seed (WBS)"
+            case "Hardhout Zaagsel": return "Hardwood Sawdust"
+            case "Sojadoppen (Soy Hulls)": return "Soy Hulls"
+            case "Tarwezemelen": return "Wheat Bran"
+            default: return ingredient
+            }
+        }
+        
         var icon: String {
             switch self {
             case .substrate: return "drop.triangle.fill"
@@ -3359,7 +3428,8 @@ struct MycoAIRecipeEngine {
         category: RecipeCategory,
         selectedIngredients: [String],
         batchSize: Double,
-        unit: RecipeUnit = .liter
+        unit: RecipeUnit = .liter,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         let ingredientsToUse = selectedIngredients.isEmpty ? [category.suggestedIngredients[0]] : selectedIngredients
         
@@ -3376,7 +3446,7 @@ struct MycoAIRecipeEngine {
             case .milliliter:
                 liters = max(0.2, batchSize / 1000.0)
             }
-            return calculateSubstrate(ingredients: ingredientsToUse, liters: liters, inputBatchSize: batchSize, inputUnit: unit)
+            return calculateSubstrate(ingredients: ingredientsToUse, liters: liters, inputBatchSize: batchSize, inputUnit: unit, isEnglish: isEnglish)
         case .agar:
             let volumeML: Double
             switch unit {
@@ -3385,7 +3455,7 @@ struct MycoAIRecipeEngine {
             case .gram: volumeML = max(50.0, batchSize)
             case .kilogram: volumeML = max(50.0, batchSize * 1000.0)
             }
-            return calculateAgar(ingredients: ingredientsToUse, volumeML: volumeML, inputBatchSize: batchSize, inputUnit: unit)
+            return calculateAgar(ingredients: ingredientsToUse, volumeML: volumeML, inputBatchSize: batchSize, inputUnit: unit, isEnglish: isEnglish)
         case .liquidCulture:
             let volumeML: Double
             switch unit {
@@ -3394,7 +3464,7 @@ struct MycoAIRecipeEngine {
             case .gram: volumeML = max(50.0, batchSize)
             case .kilogram: volumeML = max(50.0, batchSize * 1000.0)
             }
-            return calculateLC(ingredients: ingredientsToUse, volumeML: volumeML, inputBatchSize: batchSize, inputUnit: unit)
+            return calculateLC(ingredients: ingredientsToUse, volumeML: volumeML, inputBatchSize: batchSize, inputUnit: unit, isEnglish: isEnglish)
         case .grain:
             let dryKg: Double
             switch unit {
@@ -3403,7 +3473,7 @@ struct MycoAIRecipeEngine {
             case .liter: dryKg = max(0.1, batchSize * 0.8)
             case .milliliter: dryKg = max(0.1, (batchSize / 1000.0) * 0.8)
             }
-            return calculateGrain(ingredients: ingredientsToUse, dryKg: dryKg, inputBatchSize: batchSize, inputUnit: unit)
+            return calculateGrain(ingredients: ingredientsToUse, dryKg: dryKg, inputBatchSize: batchSize, inputUnit: unit, isEnglish: isEnglish)
         case .hardwood:
             let dryKg: Double
             switch unit {
@@ -3412,7 +3482,7 @@ struct MycoAIRecipeEngine {
             case .liter: dryKg = max(0.1, batchSize * 0.6)
             case .milliliter: dryKg = max(0.1, (batchSize / 1000.0) * 0.6)
             }
-            return calculateHardwood(ingredients: ingredientsToUse, dryKg: dryKg, inputBatchSize: batchSize, inputUnit: unit)
+            return calculateHardwood(ingredients: ingredientsToUse, dryKg: dryKg, inputBatchSize: batchSize, inputUnit: unit, isEnglish: isEnglish)
         }
     }
     
@@ -3420,7 +3490,8 @@ struct MycoAIRecipeEngine {
         ingredients: [String],
         liters: Double,
         inputBatchSize: Double? = nil,
-        inputUnit: RecipeUnit? = nil
+        inputUnit: RecipeUnit? = nil,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         let totalDryMassGrams: Double
         if let unit = inputUnit, let b = inputBatchSize, unit == .gram {
@@ -3472,25 +3543,25 @@ struct MycoAIRecipeEngine {
             let role: String
             if lower.contains("kokos") || lower.contains("coir") {
                 waterFactor = 5.0
-                role = "Basissubstraat & lignine (wateropname x5.0)"
+                role = isEnglish ? "Base substrate & lignin (water absorption x5.0)" : "Basissubstraat & lignine (wateropname x5.0)"
             } else if lower.contains("vermiculi") {
                 waterFactor = 4.0
-                role = "Vochtretentie & beluchtingsstructuur (wateropname x4.0)"
+                role = isEnglish ? "Moisture retention & aeration structure (water absorption x4.0)" : "Vochtretentie & beluchtingsstructuur (wateropname x4.0)"
             } else if lower.contains("gips") || lower.contains("kalk") || lower.contains("calcium") {
                 waterFactor = 0.0
-                role = "Calcium & zwavel bron; buffert pH naar 6.8 - 7.2"
+                role = isEnglish ? "Calcium & sulfur source; buffers pH to 6.8 - 7.2" : "Calcium & zwavel bron; buffert pH naar 6.8 - 7.2"
             } else if lower.contains("koffie") {
                 waterFactor = 1.8
-                role = "Stikstof & lipidensupplement (veilig gedoseerd <=5%)"
+                role = isEnglish ? "Nitrogen & lipid supplement (safely dosed <=5%)" : "Stikstof & lipidensupplement (veilig gedoseerd <=5%)"
             } else if lower.contains("mest") || lower.contains("compost") {
                 waterFactor = 2.5
-                role = "Organische microbiële & stikstofrijke voeding"
+                role = isEnglish ? "Organic microbial & nitrogen-rich nutrition" : "Organische microbiële & stikstofrijke voeding"
             } else if lower.contains("stro") {
                 waterFactor = 2.8
-                role = "Cellulose vezelstructuur voor snelle kolonisatie"
+                role = isEnglish ? "Cellulose fiber structure for fast colonization" : "Cellulose vezelstructuur voor snelle kolonisatie"
             } else {
                 waterFactor = 2.5
-                role = "Aangepast substraat component"
+                role = isEnglish ? "Custom substrate component" : "Aangepast substraat component"
             }
             
             totalWaterML += grams * waterFactor
@@ -3498,18 +3569,24 @@ struct MycoAIRecipeEngine {
             if lower.contains("vermiculi") {
                 let vLiters = grams / 100.0
                 let vCups = vLiters * 4.2
-                formattedAmount = String(format: "%.0f g (ca. %.1fL / ~%.0f koppen)", grams, vLiters, vCups)
+                formattedAmount = isEnglish
+                    ? String(format: "%.0f g (approx. %.1fL / ~%.0f cups)", grams, vLiters, vCups)
+                    : String(format: "%.0f g (ca. %.1fL / ~%.0f koppen)", grams, vLiters, vCups)
             } else if lower.contains("gips") || lower.contains("kalk") || lower.contains("calcium") {
                 let tablespoons = grams / 25.0
-                formattedAmount = String(format: "%.0f g (ca. %.1f el)", grams, max(0.5, tablespoons))
+                formattedAmount = isEnglish
+                    ? String(format: "%.0f g (approx. %.1f tbsp)", grams, max(0.5, tablespoons))
+                    : String(format: "%.0f g (ca. %.1f el)", grams, max(0.5, tablespoons))
             } else if lower.contains("kokos") || lower.contains("coir") {
                 let bricks = grams / 650.0
-                formattedAmount = String(format: "%.0f g (ca. %.1f blok)", grams, bricks)
+                formattedAmount = isEnglish
+                    ? String(format: "%.0f g (approx. %.1f brick)", grams, bricks)
+                    : String(format: "%.0f g (ca. %.1f blok)", grams, bricks)
             } else {
                 formattedAmount = String(format: "%.0f g", grams)
             }
             items.append(AIRecipeIngredient(
-                name: ing,
+                name: RecipeCategory.localizedIngredientName(ing, isEnglish: isEnglish),
                 amountFormatted: formattedAmount,
                 percentage: normShare * 100.0,
                 roleDescription: role
@@ -3524,22 +3601,28 @@ struct MycoAIRecipeEngine {
                 let bStr = formatBatch(b)
                 switch u {
                 case .gram:
-                    return "\(bStr)g dry mix (≈ \(String(format: "%.1f", liters))L final volume)"
+                    return isEnglish
+                        ? "\(bStr)g dry mix (≈ \(String(format: "%.1f", liters))L final volume)"
+                        : "\(bStr)g droge mix (≈ \(String(format: "%.1f", liters))L eindvolume)"
                 case .kilogram:
-                    return "\(bStr)kg dry mix (≈ \(String(format: "%.1f", liters))L final volume)"
+                    return isEnglish
+                        ? "\(bStr)kg dry mix (≈ \(String(format: "%.1f", liters))L final volume)"
+                        : "\(bStr)kg droge mix (≈ \(String(format: "%.1f", liters))L eindvolume)"
                 case .liter:
-                    return "\(bStr) Liter final volume (≈ \(Int(totalDryMassGrams))g dry mix)"
+                    return isEnglish
+                        ? "\(bStr) Liter final volume (≈ \(Int(totalDryMassGrams))g dry mix)"
+                        : "\(bStr) Liter eindvolume (≈ \(Int(totalDryMassGrams))g droge mix)"
                 case .milliliter:
-                    return "\(bStr)ml volume"
+                    return isEnglish ? "\(bStr)ml volume" : "\(bStr)ml volume"
                 }
             }
-            return "\(String(format: "%.1f", liters)) Liter final volume"
+            return isEnglish ? "\(String(format: "%.1f", liters)) Liter final volume" : "\(String(format: "%.1f", liters)) Liter eindvolume"
         }()
         let titleDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "AI Substrate Mix (\(formatBatch(b)) \(u.rawValue))"
+                return isEnglish ? "AI Substrate Mix (\(formatBatch(b)) \(u.rawValue))" : "AI Substraat Mix (\(formatBatch(b)) \(u.rawValue))"
             }
-            return "AI Substrate Mix (\(String(format: "%.1f", liters))L)"
+            return isEnglish ? "AI Substrate Mix (\(String(format: "%.1f", liters))L)" : "AI Substraat Mix (\(String(format: "%.1f", liters))L)"
         }()
         
         let explNl = "AI Balans: Voor \(titleDesc) (\(String(format: "%.1f", liters))L bulksubstraat) is een droge mix van \(Int(totalDryMassGrams))g berekend. De verhouding tussen koolstofrijke vezels en stikstofsupplementen is optimaal gebalanceerd. Het berekende water brengt het mengsel precies op veldcapaciteit (bij hard knijpen slechts 2-3 druppels water)."
@@ -3553,7 +3636,9 @@ struct MycoAIRecipeEngine {
             category: .substrate,
             batchSizeDescription: batchDesc,
             ingredients: items,
-            waterFormatted: String(format: "%.0f ml (%.2f L) kokend water", totalWaterML, waterLiters),
+            waterFormatted: isEnglish
+                ? String(format: "%.0f ml (%.2f L) boiling water", totalWaterML, waterLiters)
+                : String(format: "%.0f ml (%.2f L) kokend water", totalWaterML, waterLiters),
             hydrationPercent: hydrationPct,
             aiExplanationNl: explNl,
             aiExplanationEn: explEn,
@@ -3568,7 +3653,8 @@ struct MycoAIRecipeEngine {
         ingredients: [String],
         volumeML: Double,
         inputBatchSize: Double? = nil,
-        inputUnit: RecipeUnit? = nil
+        inputUnit: RecipeUnit? = nil,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         var items: [AIRecipeIngredient] = []
         let factor = volumeML / 1000.0
@@ -3582,53 +3668,54 @@ struct MycoAIRecipeEngine {
         
         for ing in ingredients {
             let l = ing.lowercased()
+            let displayName = RecipeCategory.localizedIngredientName(ing, isEnglish: isEnglish)
             if l.contains("agar") {
                 let g = 20.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", g),
                     percentage: 2.0,
-                    roleDescription: "Geleermiddel (2.0% concentratie voor optimale stevigheid)"
+                    roleDescription: isEnglish ? "Gelling agent (2.0% concentration for optimal firmness)" : "Geleermiddel (2.0% concentratie voor optimale stevigheid)"
                 ))
             } else if sugars.contains(ing) {
                 let pct = 2.0 / Double(max(1, sugars.count))
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", perSugarGrams),
                     percentage: pct,
-                    roleDescription: "Koolhydraten & voeding (max 2% om myceliumstress te vermijden)"
+                    roleDescription: isEnglish ? "Carbohydrates & nutrients (max 2% to avoid mycelium stress)" : "Koolhydraten & voeding (max 2% om myceliumstress te vermijden)"
                 ))
             } else if l.contains("pepton") {
                 let g = 1.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.1,
-                    roleDescription: "Organisch stikstof & aminozuren booster (0.1%)"
+                    roleDescription: isEnglish ? "Organic nitrogen & amino acid booster (0.1%)" : "Organisch stikstof & aminozuren booster (0.1%)"
                 ))
             } else if l.contains("gist") {
                 let g = 1.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.1,
-                    roleDescription: "Vitamine B-complex en sporenelementen (0.1%)"
+                    roleDescription: isEnglish ? "Vitamin B-complex and trace elements (0.1%)" : "Vitamine B-complex en sporenelementen (0.1%)"
                 ))
             } else if l.contains("kool") || l.contains("charcoal") {
                 let g = 2.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.2,
-                    roleDescription: "Actieve kool: neutraliseert toxines & biedt hoog visueel contrast"
+                    roleDescription: isEnglish ? "Activated charcoal: neutralizes toxins & gives high visual contrast" : "Actieve kool: neutraliseert toxines & biedt hoog visueel contrast"
                 ))
             } else {
                 let g = 1.5 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.15,
-                    roleDescription: "Aanvullend voedingsadditief"
+                    roleDescription: isEnglish ? "Supplementary nutrient additive" : "Aanvullend voedingsadditief"
                 ))
             }
         }
@@ -3641,9 +3728,13 @@ struct MycoAIRecipeEngine {
         }()
         let batchDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "\(formatBatch(b)) \(u.rawValue) agar solution (~15-20 petri dishes per 500ml)"
+                return isEnglish
+                    ? "\(formatBatch(b)) \(u.rawValue) agar solution (~15-20 petri dishes per 500ml)"
+                    : "\(formatBatch(b)) \(u.rawValue) agaroplossing (~15-20 petrischalen per 500ml)"
             }
-            return "\(Int(volumeML)) ml agar solution (~15-20 petri dishes)"
+            return isEnglish
+                ? "\(Int(volumeML)) ml agar solution (~15-20 petri dishes)"
+                : "\(Int(volumeML)) ml agaroplossing (~15-20 petrischalen)"
         }()
         
         let explNl = "AI Balans: Voor \(titleDesc) (\(Int(volumeML))ml agar-oplossing) is een 2% agar en 2% suikerverhouding berekend. Deze verhouding bootst een natuurlijke voedingsbodem na zonder overmatige osmotische druk, wat zorgt voor snelle en rhizomorfe myceliumgroei."
@@ -3657,7 +3748,7 @@ struct MycoAIRecipeEngine {
             category: .media,
             batchSizeDescription: batchDesc,
             ingredients: items,
-            waterFormatted: "\(Int(volumeML)) ml gedestilleerd / kraanwater",
+            waterFormatted: isEnglish ? "\(Int(volumeML)) ml distilled / tap water" : "\(Int(volumeML)) ml gedestilleerd / kraanwater",
             hydrationPercent: 96.0,
             aiExplanationNl: explNl,
             aiExplanationEn: explEn,
@@ -3672,7 +3763,8 @@ struct MycoAIRecipeEngine {
         ingredients: [String],
         volumeML: Double,
         inputBatchSize: Double? = nil,
-        inputUnit: RecipeUnit? = nil
+        inputUnit: RecipeUnit? = nil,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         var items: [AIRecipeIngredient] = []
         let factor = volumeML / 1000.0
@@ -3687,13 +3779,21 @@ struct MycoAIRecipeEngine {
         
         for ing in ingredients {
             let l = ing.lowercased()
+            let displayName = RecipeCategory.localizedIngredientName(ing, isEnglish: isEnglish)
             if l.contains("water") {
                 continue
             } else if sugars.contains(ing) {
                 let pct = 3.8 / Double(max(1, sugars.count))
-                let role = l.contains("honing") ? "Zuivere honing (antibacterieel & natuurlijke enzymen)" : (l.contains("karo") ? "Maisstroop (kraakheldere LC met minimale troebeling)" : "Koolhydratenbron (max 4% totaal suikergehalte)")
+                let role: String
+                if l.contains("honing") {
+                    role = isEnglish ? "Pure honey (antibacterial & natural enzymes)" : "Zuivere honing (antibacterieel & natuurlijke enzymen)"
+                } else if l.contains("karo") {
+                    role = isEnglish ? "Corn syrup (crystal-clear LC with minimal clouding)" : "Maisstroop (kraakheldere LC met minimale troebeling)"
+                } else {
+                    role = isEnglish ? "Carbohydrate source (max 4% total sugar content)" : "Koolhydratenbron (max 4% totaal suikergehalte)"
+                }
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", perSugarGrams),
                     percentage: pct,
                     roleDescription: role
@@ -3701,33 +3801,33 @@ struct MycoAIRecipeEngine {
             } else if l.contains("pepton") {
                 let g = 1.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.1,
-                    roleDescription: "Pepton aminozuren: stimuleert dichte, wolkachtige myceliumgroei"
+                    roleDescription: isEnglish ? "Peptone amino acids: stimulates dense, cloud-like mycelium growth" : "Pepton aminozuren: stimuleert dichte, wolkachtige myceliumgroei"
                 ))
             } else {
                 let g = 1.0 * factor
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.2f g", g),
                     percentage: 0.1,
-                    roleDescription: "Aanvullend nutriënt"
+                    roleDescription: isEnglish ? "Supplementary nutrient" : "Aanvullend nutriënt"
                 ))
             }
         }
         
         let titleDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "AI Vloeibare Cultuur (\(formatBatch(b)) \(u.rawValue))"
+                return isEnglish ? "AI Liquid Culture (\(formatBatch(b)) \(u.rawValue))" : "AI Vloeibare Cultuur (\(formatBatch(b)) \(u.rawValue))"
             }
-            return "AI Vloeibare Cultuur (\(Int(volumeML))ml)"
+            return isEnglish ? "AI Liquid Culture (\(Int(volumeML))ml)" : "AI Vloeibare Cultuur (\(Int(volumeML))ml)"
         }()
         let batchDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "\(formatBatch(b)) \(u.rawValue) nutrient solution"
+                return isEnglish ? "\(formatBatch(b)) \(u.rawValue) nutrient solution" : "\(formatBatch(b)) \(u.rawValue) voedingsoplossing"
             }
-            return "\(Int(volumeML)) ml nutrient solution"
+            return isEnglish ? "\(Int(volumeML)) ml nutrient solution" : "\(Int(volumeML)) ml voedingsoplossing"
         }()
         
         let explNl = "AI Beveiliging: Bij vloeibare cultuur (LC) is het suikerpercentage strikt afgesteld op 3.8%. Hogere suikerpercentages (boven 4%) veroorzaken karamellisatie (schadelijke HMF verbindingen) tijdens het steriliseren en belemmeren zuurstofopname van het mycelium."
@@ -3741,7 +3841,7 @@ struct MycoAIRecipeEngine {
             category: .media,
             batchSizeDescription: batchDesc,
             ingredients: items,
-            waterFormatted: "\(Int(volumeML)) ml gedestilleerd water",
+            waterFormatted: isEnglish ? "\(Int(volumeML)) ml distilled water" : "\(Int(volumeML)) ml gedestilleerd water",
             hydrationPercent: 96.0,
             aiExplanationNl: explNl,
             aiExplanationEn: explEn,
@@ -3756,7 +3856,8 @@ struct MycoAIRecipeEngine {
         ingredients: [String],
         dryKg: Double,
         inputBatchSize: Double? = nil,
-        inputUnit: RecipeUnit? = nil
+        inputUnit: RecipeUnit? = nil,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         var items: [AIRecipeIngredient] = []
         let dryGrams = dryKg * 1000.0
@@ -3769,36 +3870,37 @@ struct MycoAIRecipeEngine {
         let perGrainGrams = grains.isEmpty ? dryGrams : (dryGrams / Double(grains.count))
         for ing in ingredients {
             let l = ing.lowercased()
+            let displayName = RecipeCategory.localizedIngredientName(ing, isEnglish: isEnglish)
             if grains.contains(ing) {
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.0f g (%.2f kg)", perGrainGrams, perGrainGrams / 1000.0),
                     percentage: 100.0 / Double(max(1, grains.count)),
-                    roleDescription: "Graanbroed basis: vezel- en zetmeelrijke voedingsbron"
+                    roleDescription: isEnglish ? "Grain spawn base: fiber- and starch-rich nutrient source" : "Graanbroed basis: vezel- en zetmeelrijke voedingsbron"
                 ))
             } else if l.contains("gips") || l.contains("kalk") || l.contains("calcium") {
                 let g = dryGrams * 0.015
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", g),
                     percentage: 1.5,
-                    roleDescription: "Gips: voorkomt plakkerige korrels en levert calcium en zwavel"
+                    roleDescription: isEnglish ? "Gypsum: prevents clumping grains and supplies calcium & sulfur" : "Gips: voorkomt plakkerige korrels en levert calcium en zwavel"
                 ))
             } else if l.contains("koffie") {
                 let g = dryGrams * 0.02
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", g),
                     percentage: 2.0,
-                    roleDescription: "Koffiedik/koffie: stikstofbooster voor snellere hyfenspreiding"
+                    roleDescription: isEnglish ? "Coffee grounds: nitrogen booster for faster hyphal spread" : "Koffiedik/koffie: stikstofbooster voor snellere hyfenspreiding"
                 ))
             } else {
                 let g = dryGrams * 0.02
                 items.append(AIRecipeIngredient(
-                    name: ing,
+                    name: displayName,
                     amountFormatted: String(format: "%.1f g", g),
                     percentage: 2.0,
-                    roleDescription: "Graansupplement"
+                    roleDescription: isEnglish ? "Grain supplement" : "Graansupplement"
                 ))
             }
         }
@@ -3808,25 +3910,37 @@ struct MycoAIRecipeEngine {
         
         let titleDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "AI Graanbroed Hydratatie (\(formatBatch(b)) \(u.rawValue))"
+                return isEnglish
+                    ? "AI Grain Spawn Hydration (\(formatBatch(b)) \(u.rawValue))"
+                    : "AI Graanbroed Hydratatie (\(formatBatch(b)) \(u.rawValue))"
             }
-            return "AI Graanbroed Hydratatie (\(String(format: "%.1f", dryKg))kg)"
+            return isEnglish
+                ? "AI Grain Spawn Hydration (\(String(format: "%.1f", dryKg))kg)"
+                : "AI Graanbroed Hydratatie (\(String(format: "%.1f", dryKg))kg)"
         }()
         let batchDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
                 let bStr = formatBatch(b)
                 switch u {
                 case .gram:
-                    return "\(bStr)g droog graan (~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
+                    return isEnglish
+                        ? "\(bStr)g dry grain (~\(String(format: "%.2f", totalWetKg)) kg hydrated)"
+                        : "\(bStr)g droog graan (~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
                 case .liter:
-                    return "\(bStr)L graan (~\(String(format: "%.2f", dryKg)) kg droog / ~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
+                    return isEnglish
+                        ? "\(bStr)L grain (~\(String(format: "%.2f", dryKg)) kg dry / ~\(String(format: "%.2f", totalWetKg)) kg hydrated)"
+                        : "\(bStr)L graan (~\(String(format: "%.2f", dryKg)) kg droog / ~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
                 case .kilogram:
-                    return "\(bStr) kg droog graan (~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
+                    return isEnglish
+                        ? "\(bStr) kg dry grain (~\(String(format: "%.2f", totalWetKg)) kg hydrated)"
+                        : "\(bStr) kg droog graan (~\(String(format: "%.2f", totalWetKg)) kg gehydrateerd)"
                 case .milliliter:
-                    return "\(bStr)ml grain"
+                    return isEnglish ? "\(bStr)ml grain" : "\(bStr)ml graan"
                 }
             }
-            return "\(String(format: "%.1f", dryKg)) kg dry grain (≈ \(String(format: "%.1f", totalWetKg)) kg hydrated)"
+            return isEnglish
+                ? "\(String(format: "%.1f", dryKg)) kg dry grain (≈ \(String(format: "%.1f", totalWetKg)) kg hydrated)"
+                : "\(String(format: "%.1f", dryKg)) kg droog graan (≈ \(String(format: "%.1f", totalWetKg)) kg gehydrateerd)"
         }()
         
         let explNl = "AI Balans: Voor \(titleDesc) (\(String(format: "%.1f", dryKg))kg droog graan) is \(Int(waterML))ml hydratatiewater berekend om precies 50-53% intern vochtgehalte te bereiken. Het toegevoegde gips (1.5%) vormt een micro-coating die voorkomt dat graankorrels na het steriliseren aan elkaar klonteren."
@@ -3855,7 +3969,8 @@ struct MycoAIRecipeEngine {
         ingredients: [String],
         dryKg: Double,
         inputBatchSize: Double? = nil,
-        inputUnit: RecipeUnit? = nil
+        inputUnit: RecipeUnit? = nil,
+        isEnglish: Bool = true
     ) -> AIRecipeResult {
         var items: [AIRecipeIngredient] = []
         let dryGrams = dryKg * 1000.0
@@ -3866,47 +3981,59 @@ struct MycoAIRecipeEngine {
         let waterML = dryGrams * 1.4
         
         items.append(AIRecipeIngredient(
-            name: "Hardhout Zaagsel (Eik / Beuk)",
+            name: isEnglish ? "Hardwood Sawdust (Oak / Beech)" : "Hardhout Zaagsel (Eik / Beuk)",
             amountFormatted: String(format: "%.0f g (%.2f kg)", sawdustGrams, sawdustGrams / 1000.0),
             percentage: 49.0,
-            roleDescription: "Primaire lignine & cellulose basis voor houtafbrekers"
+            roleDescription: isEnglish ? "Primary lignin & cellulose base for wood-lovers" : "Primaire lignine & cellulose basis voor houtafbrekers"
         ))
         
         items.append(AIRecipeIngredient(
-            name: "Sojadoppen (Soy Hulls)",
+            name: isEnglish ? "Soy Hulls" : "Sojadoppen (Soy Hulls)",
             amountFormatted: String(format: "%.0f g (%.2f kg)", soyGrams, soyGrams / 1000.0),
             percentage: 49.0,
-            roleDescription: "Stikstof- en vezelrijk supplement (Masters Mix 50:50 voor maximale opbrengst)"
+            roleDescription: isEnglish ? "Nitrogen & fiber supplement (Masters Mix 50:50 for peak yield)" : "Stikstof- en vezelrijk supplement (Masters Mix 50:50 voor maximale opbrengst)"
         ))
         
         items.append(AIRecipeIngredient(
-            name: "Gips (Calcium)",
+            name: isEnglish ? "Gypsum (Calcium)" : "Gips (Calcium)",
             amountFormatted: String(format: "%.0f g", gypsumGrams),
             percentage: 2.0,
-            roleDescription: "pH buffer en structuurverbeteraar"
+            roleDescription: isEnglish ? "pH buffer and structure improver" : "pH buffer en structuurverbeteraar"
         ))
         
         let titleDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
-                return "AI Masters Mix Houtsubstraat (\(formatBatch(b)) \(u.rawValue))"
+                return isEnglish
+                    ? "AI Masters Mix Wood Substrate (\(formatBatch(b)) \(u.rawValue))"
+                    : "AI Masters Mix Houtsubstraat (\(formatBatch(b)) \(u.rawValue))"
             }
-            return "AI Masters Mix Houtsubstraat (\(String(format: "%.1f", dryKg))kg)"
+            return isEnglish
+                ? "AI Masters Mix Wood Substrate (\(String(format: "%.1f", dryKg))kg)"
+                : "AI Masters Mix Houtsubstraat (\(String(format: "%.1f", dryKg))kg)"
         }()
         let batchDesc: String = {
             if let b = inputBatchSize, let u = inputUnit {
                 let bStr = formatBatch(b)
                 switch u {
                 case .gram:
-                    return "\(bStr)g droge mix (~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg substraatblok)"
+                    return isEnglish
+                        ? "\(bStr)g dry mix (~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg substrate block)"
+                        : "\(bStr)g droge mix (~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg substraatblok)"
                 case .liter:
-                    return "\(bStr)L houtsubstraat (~\(String(format: "%.2f", dryKg)) kg droog / ~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg blok)"
+                    return isEnglish
+                        ? "\(bStr)L wood substrate (~\(String(format: "%.2f", dryKg)) kg dry / ~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg block)"
+                        : "\(bStr)L houtsubstraat (~\(String(format: "%.2f", dryKg)) kg droog / ~\(String(format: "%.2f", (dryGrams + waterML) / 1000.0)) kg blok)"
                 case .kilogram:
-                    return "\(bStr) kg droge mix (~\(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substraatblok)"
+                    return isEnglish
+                        ? "\(bStr) kg dry mix (~\(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substrate block)"
+                        : "\(bStr) kg droge mix (~\(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substraatblok)"
                 case .milliliter:
-                    return "\(bStr)ml wood substrate"
+                    return isEnglish ? "\(bStr)ml wood substrate" : "\(bStr)ml houtsubstraat"
                 }
             }
-            return "\(String(format: "%.1f", dryKg)) kg dry mix (≈ \(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substrate block)"
+            return isEnglish
+                ? "\(String(format: "%.1f", dryKg)) kg dry mix (≈ \(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substrate block)"
+                : "\(String(format: "%.1f", dryKg)) kg droge mix (≈ \(String(format: "%.1f", (dryGrams + waterML) / 1000.0)) kg substraatblok)"
         }()
         
         let explNl = "AI Balans: Authentieke Masters Mix formule (\(titleDesc)): 50% eiken/beukenzaagsel en 50% sojadoppen. Dit biedt de perfecte koolstof-stikstofverhouding (C:N) voor lignine-etende soorten zoals Lion's Mane, Reishi en Oesterzwammen."
@@ -3949,6 +4076,7 @@ struct EditProjectSheetView: View {
     @State private var spawnToBulkRatio: String
     @State private var drySubstrateWeightGramsText: String
     @State private var sterilizationNotes: String
+    @State private var shelfLocation: String
     @State private var startDate: Date
     @State private var tags: [String]
     @State private var showDeleteConfirm = false
@@ -3975,6 +4103,7 @@ struct EditProjectSheetView: View {
         _spawnToBulkRatio = State(initialValue: project.spawnToBulkRatio)
         _drySubstrateWeightGramsText = State(initialValue: project.drySubstrateWeightGrams > 0 ? String(format: "%.0f", project.drySubstrateWeightGrams) : "")
         _sterilizationNotes = State(initialValue: project.sterilizationNotes)
+        _shelfLocation = State(initialValue: project.shelfLocation)
         _startDate = State(initialValue: project.startDate)
         _tags = State(initialValue: project.tags)
     }
@@ -4036,6 +4165,11 @@ struct EditProjectSheetView: View {
                         }
                     }
                     TextField(store.t(nl: "Container (bijv. Monotub 45L)", en: "Container (e.g. Monotub 45L)"), text: $containerName)
+                    HStack {
+                        Image(systemName: "square.grid.3x3.topleft.filled")
+                            .foregroundColor(MycoTheme.blue)
+                        TextField(store.t(nl: "Schap / Rij (bijv. Schap 2, Rij B)", en: "Shelf / Row (e.g. Shelf 2, Row B)"), text: $shelfLocation)
+                    }
 
                     let substrates = store.db.presets.filter { $0.category == .substrate || $0.category == .grain }
                     if !substrates.isEmpty {
@@ -4062,7 +4196,7 @@ struct EditProjectSheetView: View {
                             .multilineTextAlignment(.trailing)
                             .font(.system(.body, design: .monospaced).bold())
                             .foregroundColor(MycoTheme.green)
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
 
@@ -4082,7 +4216,7 @@ struct EditProjectSheetView: View {
                                         tags.append(tag)
                                     }
                                 } label: {
-                                    Text(tag)
+                                    Text(store.localizeProjectTag(tag))
                                         .font(.caption.bold())
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
@@ -4158,6 +4292,7 @@ struct EditProjectSheetView: View {
             store.db.projects[idx].spawnToBulkRatio = spawnToBulkRatio
             store.db.projects[idx].drySubstrateWeightGrams = grams
             store.db.projects[idx].sterilizationNotes = sterilizationNotes.trimmingCharacters(in: .whitespaces)
+            store.db.projects[idx].shelfLocation = shelfLocation.trimmingCharacters(in: .whitespacesAndNewlines)
             store.db.projects[idx].tags = tags
             store.db.projects[idx].lastModifiedAt = Date()
             store.save()
@@ -4221,7 +4356,7 @@ struct EditHarvestRecordSheetView: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .font(.system(.body, design: .monospaced).bold())
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
 
@@ -4233,7 +4368,7 @@ struct EditHarvestRecordSheetView: View {
                             .multilineTextAlignment(.trailing)
                             .font(.system(.body, design: .monospaced).bold())
                             .foregroundColor(MycoTheme.green)
-                        Text("gram")
+                        Text(store.t(nl: "gram", en: "grams"))
                             .foregroundColor(MycoTheme.textSecondary)
                     }
                 }

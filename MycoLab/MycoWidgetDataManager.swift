@@ -42,6 +42,7 @@ public struct MycoWidgetSnapshot: Codable {
     public var hasConfiguredCamera: Bool
     public var isCameraConnected: Bool
     public var cameraSnapshotDate: Date?
+    public var isEnglish: Bool
 
     public init(
         roomName: String = "Lab Alpha",
@@ -59,17 +60,18 @@ public struct MycoWidgetSnapshot: Codable {
         topBatchNeedsBS: Bool = false,
         topBatchHasPins: Bool = true,
         lastUpdated: Date = Date(),
-        statusSummary: String = "Klimaat Optimaal",
+        statusSummary: String = "Optimal Climate",
         isHumidifierActive: Bool = false,
         isExhaustFanActive: Bool = false,
         isLightActive: Bool = false,
-        activeDeviceSummary: String = "Ruststand",
+        activeDeviceSummary: String = "Standby",
         vpdKpa: Double = 0.25,
-        vpdZoneTitle: String = "Ideaal",
+        vpdZoneTitle: String = "Ideal",
         isDemoMode: Bool = false,
         hasConfiguredCamera: Bool = false,
         isCameraConnected: Bool = false,
-        cameraSnapshotDate: Date? = nil
+        cameraSnapshotDate: Date? = nil,
+        isEnglish: Bool = true
     ) {
         self.roomName = roomName
         self.temperatureC = temperatureC
@@ -97,6 +99,7 @@ public struct MycoWidgetSnapshot: Codable {
         self.hasConfiguredCamera = hasConfiguredCamera
         self.isCameraConnected = isCameraConnected
         self.cameraSnapshotDate = cameraSnapshotDate
+        self.isEnglish = isEnglish
     }
 
     public init(from decoder: Decoder) throws {
@@ -109,24 +112,25 @@ public struct MycoWidgetSnapshot: Codable {
         self.hubActive = try c.decodeIfPresent(Bool.self, forKey: .hubActive) ?? true
         self.activeBatchCount = try c.decodeIfPresent(Int.self, forKey: .activeBatchCount) ?? 1
         self.topBatchName = try c.decodeIfPresent(String.self, forKey: .topBatchName) ?? "Batch #01"
-        self.topBatchStrain = try c.decodeIfPresent(String.self, forKey: .topBatchStrain) ?? "MycoLabs"
+        self.topBatchStrain = try c.decodeIfPresent(String.self, forKey: .topBatchStrain) ?? "MycoLab"
         self.topBatchPhase = try c.decodeIfPresent(String.self, forKey: .topBatchPhase) ?? "Fruiting"
         self.topBatchColonization = try c.decodeIfPresent(Double.self, forKey: .topBatchColonization) ?? 90.0
         self.topBatchDaysInPhase = try c.decodeIfPresent(Int.self, forKey: .topBatchDaysInPhase) ?? 5
         self.topBatchNeedsBS = try c.decodeIfPresent(Bool.self, forKey: .topBatchNeedsBS) ?? false
         self.topBatchHasPins = try c.decodeIfPresent(Bool.self, forKey: .topBatchHasPins) ?? true
         self.lastUpdated = try c.decodeIfPresent(Date.self, forKey: .lastUpdated) ?? Date()
-        self.statusSummary = try c.decodeIfPresent(String.self, forKey: .statusSummary) ?? "Klimaat Optimaal"
+        self.statusSummary = try c.decodeIfPresent(String.self, forKey: .statusSummary) ?? "Optimal Climate"
         self.isHumidifierActive = try c.decodeIfPresent(Bool.self, forKey: .isHumidifierActive) ?? false
         self.isExhaustFanActive = try c.decodeIfPresent(Bool.self, forKey: .isExhaustFanActive) ?? false
         self.isLightActive = try c.decodeIfPresent(Bool.self, forKey: .isLightActive) ?? false
-        self.activeDeviceSummary = try c.decodeIfPresent(String.self, forKey: .activeDeviceSummary) ?? "Ruststand"
+        self.activeDeviceSummary = try c.decodeIfPresent(String.self, forKey: .activeDeviceSummary) ?? "Standby"
         self.vpdKpa = try c.decodeIfPresent(Double.self, forKey: .vpdKpa) ?? 0.25
-        self.vpdZoneTitle = try c.decodeIfPresent(String.self, forKey: .vpdZoneTitle) ?? "Ideaal"
+        self.vpdZoneTitle = try c.decodeIfPresent(String.self, forKey: .vpdZoneTitle) ?? "Ideal"
         self.isDemoMode = try c.decodeIfPresent(Bool.self, forKey: .isDemoMode) ?? false
         self.hasConfiguredCamera = try c.decodeIfPresent(Bool.self, forKey: .hasConfiguredCamera) ?? false
         self.isCameraConnected = try c.decodeIfPresent(Bool.self, forKey: .isCameraConnected) ?? false
         self.cameraSnapshotDate = try c.decodeIfPresent(Date.self, forKey: .cameraSnapshotDate)
+        self.isEnglish = try c.decodeIfPresent(Bool.self, forKey: .isEnglish) ?? true
     }
 
     public static var placeholder: MycoWidgetSnapshot {
@@ -208,23 +212,24 @@ final class MycoWidgetDataManager {
             daysInPhase = 0
         }
 
+        let isEng = db.language.lowercased() != "nl"
         let statusText: String
         if temp >= 21.0 && temp <= 26.0 && humidity >= 80.0 {
-            statusText = "Klimaat Optimaal"
+            statusText = isEng ? "Optimal Climate" : "Klimaat Optimaal"
         } else if temp < 20.0 {
-            statusText = "Te Koud (\(String(format: "%.1f", temp))°C)"
+            statusText = isEng ? "Too Cold (\(String(format: "%.1f", temp))°C)" : "Te Koud (\(String(format: "%.1f", temp))°C)"
         } else if temp > 27.0 {
-            statusText = "Te Warm (\(String(format: "%.1f", temp))°C)"
+            statusText = isEng ? "Too Warm (\(String(format: "%.1f", temp))°C)" : "Te Warm (\(String(format: "%.1f", temp))°C)"
         } else if humidity < 75.0 {
-            statusText = "Vochtigheid Laag"
+            statusText = isEng ? "Low Humidity" : "Vochtigheid Laag"
         } else {
-            statusText = "Actief Bewaakt"
+            statusText = isEng ? "Actively Monitored" : "Actief Bewaakt"
         }
 
-        let topStrain = (topProject?.strainName.isEmpty == false) ? (topProject?.strainName ?? "MycoLabs Kweek") : "MycoLabs Kweek"
-        let topPhaseName = topProject?.phase.rawValue ?? "Standby"
+        let topStrain = (topProject?.strainName.isEmpty == false) ? (topProject?.strainName ?? (isEng ? "MycoLab Grow" : "MycoLabs Kweek")) : (isEng ? "MycoLab Grow" : "MycoLabs Kweek")
+        let topPhaseName = topProject?.phase.localizedTitle(isEnglish: isEng) ?? "Standby"
         let topColPct = topProject?.colonizationPercent ?? 0.0
-        let topBatchTitle = topProject.map { "Batch #\($0.batchNumber)" } ?? "Geen batch"
+        let topBatchTitle = topProject.map { "Batch #\($0.batchNumber)" } ?? (isEng ? "No batch" : "Geen batch")
 
         let isHumOn = db.smartDevices.contains { $0.deviceType == "Humidifier" && $0.isOn } || MycoOpticalHygrometerManager.shared.isHumidifierRunning
         let isFanOn = db.smartDevices.contains { $0.deviceType == "ExhaustFan" && $0.isOn }
@@ -234,21 +239,21 @@ final class MycoWidgetDataManager {
         if isHumOn {
             let secs = MycoOpticalHygrometerManager.shared.humidifierRemainingSeconds
             if secs > 0 {
-                deviceSummary = "💨 Bevochtiger AAN (\(secs)s)"
+                deviceSummary = isEng ? "💨 Humidifier ON (\(secs)s)" : "💨 Bevochtiger AAN (\(secs)s)"
             } else {
-                deviceSummary = "💨 Bevochtiger AAN"
+                deviceSummary = isEng ? "💨 Humidifier ON" : "💨 Bevochtiger AAN"
             }
         } else if isFanOn {
-            deviceSummary = "🌪️ Afzuiger AAN (FAE)"
+            deviceSummary = isEng ? "🌪️ Exhaust ON (FAE)" : "🌪️ Afzuiger AAN (FAE)"
         } else if isLightOn {
-            deviceSummary = "💡 Kweeklamp AAN"
+            deviceSummary = isEng ? "💡 Light ON" : "💡 Kweeklamp AAN"
         } else {
-            deviceSummary = "💤 Apparaten in rust"
+            deviceSummary = isEng ? "💤 Devices Standby" : "💤 Apparaten in rust"
         }
 
         let vpdRes = MycoVPDCalculator.analyze(tempC: temp, humidityPct: humidity)
         let computedVpd = vpdRes?.vpdKPa ?? 0.25
-        let computedVpdTitle = vpdRes?.titleNL ?? "Ideaal (0.25 kPa)"
+        let computedVpdTitle = vpdRes.map { isEng ? $0.titleEN : $0.titleNL } ?? (isEng ? "Ideal (0.25 kPa)" : "Ideaal (0.25 kPa)")
 
         // Camera status computation
         let isDemo = db.isDemoMode
@@ -310,10 +315,12 @@ final class MycoWidgetDataManager {
             isDemoMode: isDemo,
             hasConfiguredCamera: hasCamera,
             isCameraConnected: isCamLive,
-            cameraSnapshotDate: snapshotDate
+            cameraSnapshotDate: snapshotDate,
+            isEnglish: isEng
         )
 
         let defaults = UserDefaults(suiteName: Self.appGroupID) ?? UserDefaults.standard
+        defaults.set(isEng, forKey: "mycolab_is_english")
         defaults.set(db.environmentConfig.effectivePiHubIP, forKey: "mycolab_pi_hub_ip")
         defaults.set(db.environmentConfig.effectivePiHubPort, forKey: "mycolab_pi_hub_port")
         if let encoded = try? JSONEncoder().encode(snapshot) {

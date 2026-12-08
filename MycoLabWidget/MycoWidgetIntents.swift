@@ -37,8 +37,8 @@ private func sendHubSwitchCommand(deviceType: String, on: Bool) {
 
 @available(iOS 17.0, macOS 14.0, watchOS 10.0, *)
 public struct ToggleHumidifierIntent: AppIntent {
-    public static var title: LocalizedStringResource = "Schakel Bevochtiger"
-    public static var description = IntentDescription("Schakel de ultrasone bevochtiger van de kweekruimte in of uit.")
+    public static var title: LocalizedStringResource = "Toggle Humidifier"
+    public static var description = IntentDescription("Turn the grow room ultrasonic humidifier on or off.")
     
     public init() {}
     
@@ -50,7 +50,7 @@ public struct ToggleHumidifierIntent: AppIntent {
            var snapshot = try? JSONDecoder().decode(MycoWidgetSnapshot.self, from: data) {
             snapshot.isHumidifierActive.toggle()
             newState = snapshot.isHumidifierActive
-            snapshot.activeDeviceSummary = snapshot.isHumidifierActive ? "💧 Bevochtiger AAN" : "💤 Standby"
+            snapshot.activeDeviceSummary = snapshot.isHumidifierActive ? (snapshot.isEnglish ? "💧 Humidifier ON" : "💧 Bevochtiger AAN") : "💤 Standby"
             if let encoded = try? JSONEncoder().encode(snapshot) {
                 defaults.set(encoded, forKey: "mycolab_widget_snapshot")
             }
@@ -66,8 +66,8 @@ public struct ToggleHumidifierIntent: AppIntent {
 
 @available(iOS 17.0, macOS 14.0, watchOS 10.0, *)
 public struct ToggleExhaustFanIntent: AppIntent {
-    public static var title: LocalizedStringResource = "Schakel Ventilatie (FAE)"
-    public static var description = IntentDescription("Schakel de verse lucht afzuiger in of uit.")
+    public static var title: LocalizedStringResource = "Toggle Ventilation (FAE)"
+    public static var description = IntentDescription("Turn the fresh air exhaust fan on or off.")
     
     public init() {}
     
@@ -79,7 +79,7 @@ public struct ToggleExhaustFanIntent: AppIntent {
            var snapshot = try? JSONDecoder().decode(MycoWidgetSnapshot.self, from: data) {
             snapshot.isExhaustFanActive.toggle()
             newState = snapshot.isExhaustFanActive
-            snapshot.activeDeviceSummary = snapshot.isExhaustFanActive ? "🌪️ Afzuiger AAN (FAE)" : "💤 Standby"
+            snapshot.activeDeviceSummary = snapshot.isExhaustFanActive ? (snapshot.isEnglish ? "🌪️ Exhaust ON (FAE)" : "🌪️ Afzuiger AAN (FAE)") : "💤 Standby"
             if let encoded = try? JSONEncoder().encode(snapshot) {
                 defaults.set(encoded, forKey: "mycolab_widget_snapshot")
             }
@@ -95,8 +95,8 @@ public struct ToggleExhaustFanIntent: AppIntent {
 
 @available(iOS 17.0, macOS 14.0, watchOS 10.0, *)
 public struct ToggleGrowLightIntent: AppIntent {
-    public static var title: LocalizedStringResource = "Schakel Kweeklamp"
-    public static var description = IntentDescription("Schakel de 6500K LED kweekverlichting in of uit.")
+    public static var title: LocalizedStringResource = "Toggle Grow Light"
+    public static var description = IntentDescription("Turn the 6500K LED grow light on or off.")
     
     public init() {}
     
@@ -108,7 +108,7 @@ public struct ToggleGrowLightIntent: AppIntent {
            var snapshot = try? JSONDecoder().decode(MycoWidgetSnapshot.self, from: data) {
             snapshot.isLightActive.toggle()
             newState = snapshot.isLightActive
-            snapshot.activeDeviceSummary = snapshot.isLightActive ? "💡 Kweeklamp AAN" : "💤 Standby"
+            snapshot.activeDeviceSummary = snapshot.isLightActive ? (snapshot.isEnglish ? "💡 Grow Light ON" : "💡 Kweeklamp AAN") : "💤 Standby"
             if let encoded = try? JSONEncoder().encode(snapshot) {
                 defaults.set(encoded, forKey: "mycolab_widget_snapshot")
             }
@@ -124,8 +124,8 @@ public struct ToggleGrowLightIntent: AppIntent {
 
 @available(iOS 17.0, macOS 14.0, watchOS 10.0, *)
 public struct TriggerFaePulseIntent: AppIntent {
-    public static var title: LocalizedStringResource = "Verse Lucht Pulse"
-    public static var description = IntentDescription("Geef de kweekkamer direct 60 seconden verse lucht verversing.")
+    public static var title: LocalizedStringResource = "Fresh Air Pulse"
+    public static var description = IntentDescription("Give the grow chamber an immediate 60-second fresh air exchange.")
     
     public init() {}
     
@@ -135,7 +135,7 @@ public struct TriggerFaePulseIntent: AppIntent {
         if let data = defaults.data(forKey: "mycolab_widget_snapshot"),
            var snapshot = try? JSONDecoder().decode(MycoWidgetSnapshot.self, from: data) {
             snapshot.isExhaustFanActive = true
-            snapshot.activeDeviceSummary = "🌪️ FAE Pulse Actief (60s)"
+            snapshot.activeDeviceSummary = snapshot.isEnglish ? "🌪️ FAE Pulse Active (60s)" : "🌪️ FAE Pulse Actief (60s)"
             if let encoded = try? JSONEncoder().encode(snapshot) {
                 defaults.set(encoded, forKey: "mycolab_widget_snapshot")
             }

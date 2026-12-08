@@ -414,6 +414,14 @@ extension MycoCamPairingManager: MCNearbyServiceAdvertiserDelegate {
                 invitationHandler(false, nil)
                 return
             }
+            if let ctx = context {
+                let isValid = MycoSecurityManager.shared.verifyInvitationContext(ctx)
+                if !isValid {
+                    print("[MycoCamPairing] ⚠️ Inkomende uitnodiging van \(peerID.displayName) geweigerd wegens afwijkende cluster-sleutel.")
+                    invitationHandler(false, nil)
+                    return
+                }
+            }
             invitationHandler(true, session)
             self.statusMessage = "Veilig verbonden met: \(peerID.displayName)"
         }
@@ -444,11 +452,16 @@ extension MycoCamPairingManager: MCNearbyServiceBrowserDelegate {
                 self.discoveredCameras.append(discovered)
             }
 
-            // Only auto-connect session if this camera was ALREADY paired by user
-            if self.isPaired && self.pairedCameraId == cameraId {
-                if let sess = self.meshSession, !sess.connectedPeers.contains(peerID) {
-                    let authContext = MycoSecurityManager.shared.invitationContext
-                    browser.invitePeer(peerID, to: sess, withContext: authContext, timeout: 10.0)
+            // Auto-connect to peers in the same verified security cluster (or if explicitly paired camera)
+            let isClusterMatch = MycoSecurityManager.shared.verifyClusterHash(cluster) || (self.isPaired && self.pairedCameraId == cameraId)
+            if isClusterMatch {
+                // Deterministic initiator: the peer with lexicographically smaller ID invites the larger ID
+                // This prevents dual simultaneous invitations and MCSession oscillation
+                if self.localCameraId < cameraId {
+                    if let sess = self.meshSession, !sess.connectedPeers.contains(peerID) {
+                        let authContext = MycoSecurityManager.shared.invitationContext
+                        browser.invitePeer(peerID, to: sess, withContext: authContext, timeout: 10.0)
+                    }
                 }
             }
         }

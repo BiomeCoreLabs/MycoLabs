@@ -12,6 +12,11 @@ import SwiftUI
 
 public struct MycoLiveActivityWidget: Widget {
     public init() {}
+
+    private var isEnglish: Bool {
+        let defaults = UserDefaults(suiteName: "group.com.mycolab.app") ?? .standard
+        return defaults.object(forKey: "mycolab_is_english") as? Bool ?? true
+    }
     
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: MycoLiveActivityAttributes.self) { context in
@@ -31,7 +36,7 @@ public struct MycoLiveActivityWidget: Widget {
                                 .foregroundColor(.white)
                                 .lineLimit(1)
                         }
-                        Text(context.attributes.phaseName + (context.attributes.dayCount > 0 ? " • Day \(context.attributes.dayCount)" : ""))
+                        Text(context.attributes.phaseName + (context.attributes.dayCount > 0 ? " • \(isEnglish ? "Day" : "Dag") \(context.attributes.dayCount)" : ""))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.cyan)
                     }
@@ -90,7 +95,7 @@ public struct MycoLiveActivityWidget: Widget {
                                 HStack(spacing: 4) {
                                     Image(systemName: "humidity.fill")
                                         .foregroundColor(.cyan)
-                                    Text(String(format: "%.0f%% RH", context.state.humidityPct))
+                                    Text(String(format: "%.0f%% \(isEnglish ? "RH" : "RV")", context.state.humidityPct))
                                         .font(.system(size: 15, weight: .bold, design: .rounded))
                                         .foregroundColor(.cyan)
                                 }
@@ -160,7 +165,7 @@ public struct MycoLiveActivityWidget: Widget {
                     .cornerRadius(4)
                 
                 if context.attributes.dayCount > 0 {
-                    Text("Day \(context.attributes.dayCount)")
+                    Text("\(isEnglish ? "Day" : "Dag") \(context.attributes.dayCount)")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(.secondary)
                 }
