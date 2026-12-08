@@ -46,3 +46,13 @@ PiServer/hub_log.json
 PiServer/database.json
 PiServer/timelapse/
 PiServer/backups/
+
+# Mesh runtime & offline training artifacts
+PiServer/mesh_nodes.json
+PiServer/mesh_experiences.json
+PiServer/mesh_insights.json
+MeshAITraining/dataset/
+MeshAITraining/artifacts/
+__pycache__/
+*.pyc
+MeshAITraining/forge/
