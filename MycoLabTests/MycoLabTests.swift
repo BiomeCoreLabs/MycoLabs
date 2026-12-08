@@ -1438,4 +1438,140 @@ struct MycoLabTests {
             Issue.record("Widget snapshot round-trip encoding failed: \(error)")
         }
     }
+
+    @Test func testMeshCoPilotEvaluationWithAndWithoutCoreML() {
+        let forecast = MycoMeshForecastSnapshot(
+            humidityPct: 82.5,
+            tempC: 21.8,
+            vpdKpa: 0.46,
+            targetHumidityPct: 90.0,
+            targetTempC: 22.0,
+            humidifierOn: false,
+            fanOn: false,
+            exhaustLocked: false,
+            lockRemainingSec: 0,
+            expectedAction: "HUMIDIFIER_ON",
+            recommendedHumidifierDurationMin: 5,
+            predictedHumidity15mPct: 89.2,
+            confidencePct: 84,
+            reasonNl: "RV ligt onder doel",
+            reasonEn: "RH below target",
+            llmContextPrompt: "MycoLab Chamber State"
+        )
+        let stats = MycoMeshChamberStats(
+            totalExperiences: 18,
+            humidifierSamples: 6,
+            avgHumidifierDeltaPct: 4.2,
+            humidifierRatePctPerMin: 1.6,
+            faeSamples: 4,
+            avgFaeDeltaPct: -2.8,
+            faeRatePctPerMin: -1.1
+        )
+
+        let baselineEval = MycoEdgeAICoPilotEngine.evaluateChamber(
+            forecast: forecast,
+            stats: stats,
+            recentExperiences: [],
+            coreMLPredictedDelta: nil
+        )
+        #expect(baselineEval.engineTag == "Edge Co-Pilot")
+        #expect(baselineEval.agreementScorePct >= 70 && baselineEval.agreementScorePct <= 99)
+        #expect(baselineEval.ruleEngineAction.contains("Bevochtiger AAN"))
+
+        let overshootSamples = [
+            MycoMeshExperienceSample(deviceType: "Humidifier", action: "OFF", humidityDeltaPct: 7.0),
+            MycoMeshExperienceSample(deviceType: "Humidifier", action: "OFF", humidityDeltaPct: 6.4)
+        ]
+        let coreMLEval = MycoEdgeAICoPilotEngine.evaluateChamber(
+            forecast: forecast,
+            stats: stats,
+            recentExperiences: overshootSamples,
+            coreMLPredictedDelta: 6.2
+        )
+        #expect(coreMLEval.engineTag == "CoreML NPU")
+        #expect(coreMLEval.aiPrediction.contains("CoreML NPU"))
+        #expect(coreMLEval.aiPrediction.contains("overshoot"))
+    }
+
+    @Test func testMeshPiContextResponseDecoding() throws {
+        let json = """
+        {
+          "success": true,
+          "server_time": 1765230000.0,
+          "stats": {
+            "total_experiences": 24,
+            "humidifier_samples": 7,
+            "avg_humidifier_delta_pct": 4.4,
+            "humidifier_rate_pct_per_min": 1.75,
+            "fae_samples": 5,
+            "avg_fae_delta_pct": -3.1,
+            "fae_rate_pct_per_min": -1.15,
+            "natural_drift_pct_per_hr": -1.4,
+            "avg_temp_c": 21.4,
+            "avg_humidity_pct": 88.6,
+            "avg_vpd_kpa": 0.29
+          },
+          "forecast": {
+            "humidity_pct": 85.2,
+            "temp_c": 21.5,
+            "vpd_kpa": 0.38,
+            "target_humidity_pct": 90.0,
+            "target_temp_c": 22.0,
+            "humidifier_on": false,
+            "fan_on": false,
+            "light_on": true,
+            "exhaust_locked": false,
+            "lock_remaining_sec": 0,
+            "expected_action": "HUMIDIFIER_ON",
+            "recommended_humidifier_duration_min": 3,
+            "predicted_humidity_15m_pct": 89.5,
+            "confidence_pct": 89,
+            "reason_nl": "RV onder doel",
+            "reason_en": "RH below target",
+            "llm_context_prompt": "MycoLab Chamber State"
+          },
+          "copilot_summary": {
+            "insights_count": 12,
+            "avg_agreement_score_pct": 92,
+            "phase2_readiness_pct": 74,
+            "ready_for_phase2": false,
+            "outcome_samples": 12
+          },
+          "recent_experiences": [
+            {
+              "device_name": "Luchtbevochtiger",
+              "device_type": "Humidifier",
+              "action": "OFF",
+              "duration_sec": 180.0,
+              "humidity_pct": 89.5,
+              "humidity_delta_pct": 4.5,
+              "rate_pct_per_min": 1.5
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(PiMeshContextResponseDTO.self, from: json)
+        #expect(decoded.success == true)
+        #expect(decoded.stats?.humidifierRatePctPerMin == 1.75)
+        #expect(decoded.forecast?.expectedAction == "HUMIDIFIER_ON")
+        #expect(decoded.copilot_summary?.avgAgreementScorePct == 92)
+        #expect(decoded.recent_experiences?.count == 1)
+    }
+
+    @Test func testMeshModelVaultSafeFallback() {
+        let dir = MycoMeshLocalModelVault.modelsDirectoryURL()
+        #expect(FileManager.default.fileExists(atPath: dir.path))
+        let delta = MycoMeshLocalModelVault.shared.predictHumidifierDeltaPct(
+            humidityPct: 84.0,
+            tempC: 21.5,
+            targetHumidityPct: 90.0,
+            humidifierRatePctPerMin: 1.6,
+            faeRatePctPerMin: -1.2
+        )
+        // If no custom CoreML model is currently placed in Application Support, fallback safely returns nil
+        if MycoMeshLocalModelVault.shared.discoverAndLoadLocalModel().isCoreMLReady == false {
+            #expect(delta == nil)
+        }
+    }
 }

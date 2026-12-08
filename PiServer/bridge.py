@@ -568,8 +568,10 @@ def switch_internal(device_id: str, on: bool, trigger: str = "Handmatig", dev_ty
     res = _execute_tuya_switch(dev, on, trigger)
     if res.get("success"):
         try:
-            from mesh_coordinator import record_relay_event
+            from mesh_coordinator import record_relay_event, evaluate_rule_action
             record_relay_event(dev.get("name", device_id), d_type, on, trigger)
+            if "autopilot" in str(trigger or "").lower():
+                evaluate_rule_action(d_type, on, trigger)
         except Exception:
             pass
     return res
@@ -1271,7 +1273,11 @@ except Exception as e:
 
 try:
     from mesh_coordinator import register_mesh_routes
-    register_mesh_routes(app, STORAGE_DIR, CLIMATE_STATE, get_hub_ip)
+    register_mesh_routes(app, STORAGE_DIR, CLIMATE_STATE, get_hub_ip, hub_ctx={
+        "devices": DEVICES,
+        "load_database": load_database,
+        "load_schedules": load_schedules,
+    })
     print("🧠 [Pi Mesh] Distributed Mesh AI Coordinator geregistreerd op /api/mesh/*")
 except Exception as e:
     print(f"⚠️ [Pi Mesh] Kon mesh_coordinator niet registreren: {e}")
