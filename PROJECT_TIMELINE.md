@@ -2,8 +2,8 @@
 
 Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaat (maar nog niet gepusht is)** en **wat er nog openstaat** — ook als chats verdwijnen, credits opraken of een ander AI-model/account het overneemt.
 
-> **Laatst bijgewerkt:** 2026-12-08  
-> **GitHub Remote (`origin/main`):** `https://github.com/BiomeCoreLabs/MycoLabs.git` (`3c831a7` voor Mesh Stap 1; Mesh Stap 2 lokaal afgerond en getest)
+> **Laatst bijgewerkt:** 2026-12-09  
+> **GitHub Remote (`origin/main`):** `https://github.com/BiomeCoreLabs/MycoLabs.git` (`3c831a7` voor Mesh Stap 1; `dafb673` voor Mesh Stap 2 Live Hardware; MycoAI Forge Studio toegevoegd)
 
 ---
 
@@ -12,10 +12,11 @@ Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaa
 | Onderdeel | Status | Details |
 | :--- | :--- | :--- |
 | **iOS App (`MycoLab` + Widget)** | ✅ Bouwt & Test OK | 0 errors, **52/52 tests geslaagd** (laatst gecheckt 2026-12-08) |
-| **Pi Server & Galaxy S6 WallPanel Pro** | ✅ Compleet & Syntax OK | `PiServer/bridge.py`, `kiosk_cockpit.py`, `kiosk_auth.py`, `PiServer/static/` |
+| **Pi Server & Galaxy S6 WallPanel Pro** | ✅ Compleet & Live | `PiServer/bridge.py`, `kiosk_cockpit.py`, `kiosk_auth.py`, `PiServer/static/` |
 | **Custom Mesh AI — Stap 1 (Pi Coordinator & Live Nodes)** | ✅ Gepusht (`3c831a7`) | `PiServer/mesh_coordinator.py` + `/api/mesh/*` node sync & ervaringslogger |
-| **Custom Mesh AI — Stap 2 (Co-Pilot Fysica, CoreML Edge & Sovereign Pipeline)** | ✅ Gebouwd & Getest (Lokaal) | `GET /api/mesh/context`, live Co-Pilot prognoses & overeenkomstscore in `mesh_coordinator.py` + `bridge.py`; Apple Neural Engine (`CoreML`) model-kluis + `.utility` Edge AI worker in `MycoMeshAIComputeCoordinator.swift`; 100% offline trainingspipeline in `MeshAITraining/` |
-| **Custom Mesh AI — Stap 3 (Autonoom MycoOS / Fase 2)** | 🟡 Klaar voor validatie op echte hardware | Ontgrendeling in HUD gekoppeld aan echte `ready_for_phase2` drempel (`>= 40` events, `>= 10` effectmetingen, `>= 88%` Co-Pilot overeenkomst) |
+| **Custom Mesh AI — Stap 2 (Co-Pilot Fysica, CoreML Edge & Sovereign Pipeline)** | ✅ Live op Hardware (`dafb673`) | `GET /api/mesh/context`, live Co-Pilot prognoses & overeenkomstscore in `mesh_coordinator.py` + `bridge.py`; CoreML vault + `.utility` Edge AI worker in `MycoMeshAIComputeCoordinator.swift`; 3 nodes live online |
+| **MycoAI Forge Studio (`MeshAITraining/forge_studio.py`)** | ✅ Gebouwd & Getest | Visuele dark-mode web werkbank (`http://127.0.0.1:8765`) + Finder launcher `Start_MycoAI_Forge.command` voor multi-AI micro-taken (`Gemini`, `ChatGPT`, `Claude`, `Grok`, `Ollama`), Guideline 1.4.3 check & 1-klik training |
+| **Custom Mesh AI — Stap 3 (Autonoom MycoOS / Fase 2)** | 🟡 Verzamelt echte data | Ontgrendeling in HUD gekoppeld aan echte `ready_for_phase2` drempel (`>= 40` events, `>= 10` effectmetingen, `>= 88%` Co-Pilot overeenkomst) |
 | **Website (`web/` & `docs/`)** | ✅ Gesynchroniseerd | `web/` & `docs/` gelijkgetrokken op `8ea2f02` |
 
 ---
@@ -32,7 +33,7 @@ Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaa
 - ✅ `PiServer/mesh_coordinator.py` + `PiServer/bridge.py` (`/api/mesh/register`, `/nodes`, `/history`, `/insights`, Galaxy S6 `KIOSK` auto-registratie).
 - ✅ Camera-iPhone (Edge AI met thermische guard), Persoonlijke iPhone (standaard batterij-besparend `UIT`), Raspberry Pi 3B (Mainframe).
 
-### 2026-12-08 — Custom Mesh AI Stap 2: Sovereign Co-Pilot Engine, CoreML Edge AI & Offline Trainingspipeline
+### 2026-12-08 — Custom Mesh AI Stap 2: Sovereign Co-Pilot Engine, CoreML Edge AI & Offline Trainingspipeline (`dafb673`)
 - ✅ **Pi Co-Pilot Fysica & Vergelijkingsmotor (`PiServer/mesh_coordinator.py` + `bridge.py`)**:
   - Meet echte bevochtiger-/FAE-snelheden (`%/min`), natuurlijke kamerdrift (`%/uur`), en looptijd per cyclus.
   - Berekent live Co-Pilot prognoses (`compute_copilot_forecast`) via `GET /api/mesh/context` incl. `predicted_humidity_15m_pct`, aanbevolen mistduur en compacte LLM context-prompt.
@@ -42,22 +43,22 @@ Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaa
   - `MycoMeshLocalModelVault` ondersteunt importeren & compileren van eigen `.mlpackage` / `.mlmodelc` / `.mlmodel` of `.gguf` modellen in `Application Support/MycoMeshModels/`.
   - `MycoEdgeAICoPilotEngine` voert elke 2 minuten (of handmatig via de HUD) op `.utility` achtergrondprioriteit en met thermische bescherming een analyse uit en post resultaten naar `POST /api/mesh/insights`.
   - Vernieuwde `MycoMeshClusterHUDView` met live Co-Pilot prognose, Fase 2 gereedheidsbalk, directe *"Voer Co-Pilot Analyse Nu Uit"* knop en *"Importeer Model"* workflow.
-- ✅ **Sovereign Offline Trainingspipeline (`MeshAITraining/`)**:
-  - `build_dataset.py` (verzamelt echte Pi `mesh_experiences.json` + culinaire/medicinale soorten + optionele lokale Ollama `qwen3.5:4b` teacher-distillatie).
+- ✅ **Sovereign Offline Trainingspipeline & MycoAI Forge Studio (`MeshAITraining/`)**:
+  - `build_dataset.py` (verzamelt echte Pi `mesh_experiences.json` + culinaire/medicinale soorten + Forge-corpus + optionele lokale Ollama `qwen3.5:4b` teacher-distillatie, met geldige `MycoLab` User-Agent header voor live Pi sync).
   - `train_and_export.py` (traint numeriek klimaatmodel naar `chamber_weights.json` / `.mlpackage` en genereert 4-bit `mlx-lm` LoRA fine-tune script voor `Qwen2.5-0.5B-Instruct`).
-  - `ai_task_forge.py` (**Multi-AI Task Forge**: genereert hapklare micro-taken op maat voor gratis AI-modellen zoals Gemini/ChatGPT/Claude/Grok of lokale Ollama `qwen3.5:4b`, filtert streng op Guideline 1.4.3 en dedupliceert alles automatisch naar `train.jsonl` & `eval.jsonl`).
-- ✅ **Geverifieerd**: iOS build OK (0 errors), **52/52 unit tests geslaagd** (incl. 3 nieuwe Mesh Co-Pilot & CoreML Vault tests), Python `py_compile`, FastAPI `TestClient` smoke-test en `MeshAITraining` end-to-end test geslaagd.
+  - `ai_task_forge.py` (**Multi-AI Task Forge**: micro-taken `T01`–`T08`, `L01`, `C01`–`C02` + vrije eigen taken, strenge Guideline 1.4.3 check & SHA-256 deduplicatie).
+  - `forge_studio.py` + `Start_MycoAI_Forge.command` (**MycoAI Forge Studio**: visuele 1-klik web werkbank op `http://127.0.0.1:8765` zonder afhankelijkheden).
+- ✅ **Geverifieerd**: iOS build OK (0 errors), **52/52 unit tests geslaagd**, Python `py_compile`, live Pi fetch & Forge Studio HTTP end-to-end tests geslaagd.
 
 ---
 
 ## 3. Openstaande Punten / Volgende Stappen (TODO)
 
-- [x] **Raspberry Pi Live Bijgewerkt (`192.168.50.115:8088`)**:
-  - `PiServer/bridge.py` en `PiServer/mesh_coordinator.py` uitgerold op `Pi-Lab` (`mycolab-hub.service` actief, `/api/mesh/nodes` & `/api/mesh/context` live online; backup op `/mnt/pi-storage/backups/bridge.py.pre_mesh_20261209`).
-- [x] **Echte Hardware Live & Verbonden (Pi + 2× iPhone)**:
-  - `MycoLab` geïnstalleerd en gestart op zowel `Persoonlijke iPhone` (`192.168.50.204`, iOS 18.5) als `Kweekruimte Camera iPhone` (`192.168.50.14`, iOS 18.6.2). Live Mesh cluster actief (`3 online nodes`, `10 CPU cores`, `16 NPU cores`, `6.6 GB RAM`), eerste echte Edge Co-Pilot analyse gepost door Camera-iPhone naar Pi.
+- [x] **Raspberry Pi Live Bijgewerkt (`192.168.50.115:8088`)** & **2× iPhone Mesh Cluster Live Verbonden (`3 online nodes`)**.
+- [x] **MycoAI Forge Studio Visuele Web Werkbank (`forge_studio.py` + `Start_MycoAI_Forge.command`)** gebouwd & getest.
+- [ ] **Dataset Verrijken via MycoAI Forge Studio**:
+  - Dubbelklik op `MeshAITraining/Start_MycoAI_Forge.command` en doorloop naar eigen tempo taken `T01`–`T08`, `L01` en `C01`–`C02` met gratis AI's (Gemini/ChatGPT/Claude/Grok) of lokale Ollama.
 - [ ] **Optioneel: `.mlpackage` & `mlx-lm` LoRA Draaien op M1 Pro Mac**:
-  - Installeer eenmalig `coremltools scikit-learn numpy` op de Mac, draai `MeshAITraining/build_dataset.py --pi-host <PI-IP>` + `train_and_export.py` en importeer `MycoMeshCoPilot.mlpackage` op de Camera-iPhone.
-- [x] **Commit & Push Stap 2 naar `origin/main`** (`00584a5` & `0df0568`).
+  - Installeer eenmalig `coremltools scikit-learn numpy` op de Mac en klik in de Forge Studio op *"Haal Live Pi Data op & Train Model"* om `MycoMeshCoPilot.mlpackage` te exporteren en te importeren op de Camera-iPhone.
 - [ ] **Custom Mesh AI — Stap 3: Fase 2 Validatie**:
   - Zodra `ready_for_phase2 == true` op basis van echte tentdata en >=88% overeenkomst, gecontroleerde dynamische sturing door de Custom AI activeren binnen de Pi hardware-interlocks.

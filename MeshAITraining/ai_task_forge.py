@@ -5,14 +5,17 @@ MycoAI Task Forge — Multi-AI Micro-Task Generator & Knowledge Merger
 Maakt van elke gratis AI (Gemini, ChatGPT, Claude, Grok) of je eigen lokale
 Ollama (`qwen3.5:4b`) een gerichte werker die één hapklare deeltaak uitvoert.
 Elke output wordt gevalideerd (JSON-schema + App Store Guideline 1.4.3 check
-+ deduplicatie) en samengevoegd tot één 100% eigen sovereign trainingsdataset.
++ deduplicatie) en samengevoegd tot één 100% eigen sovereign trainingsdataset
+en optionele code-bouwstenen.
 
-Gebruik:
+Gebruik CLI:
   python3 MeshAITraining/ai_task_forge.py status
   python3 MeshAITraining/ai_task_forge.py next --ai chatgpt --copy
   python3 MeshAITraining/ai_task_forge.py ingest --from-clipboard
-  python3 MeshAITraining/ai_task_forge.py ingest pad/naar/output.txt
   python3 MeshAITraining/ai_task_forge.py run-ollama --model qwen3.5:4b
+
+Of start de visuele Web Studio:
+  python3 MeshAITraining/forge_studio.py
 """
 
 import argparse
@@ -28,45 +31,56 @@ from typing import Any, Dict, List, Optional, Tuple
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 DATASET_DIR = os.path.join(BASE_DIR, "dataset")
+ARTIFACTS_DIR = os.path.join(BASE_DIR, "artifacts")
 FORGE_DIR = os.path.join(BASE_DIR, "forge")
+EXTENSIONS_DIR = os.path.join(FORGE_DIR, "extensions")
 STATE_FILE = os.path.join(FORGE_DIR, "forge_state.json")
 ACTIVE_PROMPT_FILE = os.path.join(FORGE_DIR, "active_prompt.txt")
 CORPUS_FILE = os.path.join(DATASET_DIR, "forge_corpus.jsonl")
 EVAL_FILE = os.path.join(DATASET_DIR, "eval.jsonl")
 TRAIN_FILE = os.path.join(DATASET_DIR, "train.jsonl")
 VALID_FILE = os.path.join(DATASET_DIR, "valid.jsonl")
+WEIGHTS_FILE = os.path.join(ARTIFACTS_DIR, "chamber_weights.json")
+COREML_PKG = os.path.join(ARTIFACTS_DIR, "MycoMeshCoPilot.mlpackage")
 EXP_FILE = os.path.join(ROOT_DIR, "PiServer", "mesh_experiences.json")
+DEFAULT_PI_HOST = "192.168.50.115"
+MYCOLAB_UA = "MycoLab/1.0 CFNetwork/1568 Darwin/24.0"
 
 # Strikt culinaire & medicinale compliance (Guideline 1.4.3)
 BLOCKED_TERMS = [
     "psilocybin", "psilocin", "psilocybe", "cubensis", "magic mushroom",
     "paddo", "hallucinog", "psychedelic", "psychedelisch", "trippen",
-    "b+", "golden teacher", "penis envy", "liberty cap",
+    "golden teacher", "penis envy", "liberty cap",
 ]
 
 AI_PROFILES = {
-    "chatgpt": {
-        "label": "ChatGPT (Gratis)",
-        "style_hint": "Werk beknopt en strikt volgens het gevraagde JSONL-formaat zonder extra uitleg vooraf of achteraf.",
-        "batch_size": 12,
-    },
     "gemini": {
         "label": "Google Gemini (Gratis)",
+        "url": "https://gemini.google.com/",
         "style_hint": "Gebruik je grote context om veel variatie in temperatuur, RV en VPD aan te brengen binnen één JSONL-blok.",
         "batch_size": 15,
     },
+    "chatgpt": {
+        "label": "ChatGPT (Gratis)",
+        "url": "https://chatgpt.com/",
+        "style_hint": "Werk beknopt en strikt volgens het gevraagde JSONL-formaat zonder extra uitleg vooraf of achteraf.",
+        "batch_size": 12,
+    },
     "claude": {
         "label": "Claude (Gratis)",
+        "url": "https://claude.ai/",
         "style_hint": "Lever natuurlijk, precies Nederlands/Engels laboratoriumadvies met scherpe aandacht voor veiligheidsinterlocks.",
         "batch_size": 12,
     },
     "grok": {
         "label": "Grok (Gratis)",
+        "url": "https://grok.com/",
         "style_hint": "Bedenk creatieve maar fysisch realistische randgevallen uit een echte kweekkamer.",
         "batch_size": 10,
     },
     "ollama": {
         "label": "Lokale Ollama (qwen3.5:4b)",
+        "url": "http://localhost:11434",
         "style_hint": "Geef exact N geldige JSONL-regels zonder extra commentaar.",
         "batch_size": 6,
     },
@@ -83,7 +97,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T02",
         "kind": "jsonl",
-        "title": "Pruikzwam / Lion's Mane (Hericium erinaceus) Vocht & Sporen/Stekels",
+        "title": "Pruikzwam / Lion's Mane (Hericium erinaceus) Vocht & Stekels",
         "recommended_ai": "claude",
         "focus": "Gevoeligheid voor uitdroging versus direct natnevelen, ideale RV 90-94%, VPD 0.12-0.25 kPa, zachte luchtcirculatie en vroege pinning-signalen.",
     },
@@ -134,7 +148,23 @@ FORGE_TASKS: List[Dict[str, Any]] = [
         "kind": "jsonl",
         "title": "Distillatie van Echte Raspberry Pi Tent-Metingen",
         "recommended_ai": "gemini",
-        "focus": "Zet recente echte schakelacties en RV-delta's uit PiServer/mesh_experiences.json om in scherpe kweekkamer-adviezen.",
+        "focus": "Zet recente echte schakelacties en RV-delta's uit jouw live Raspberry Pi om in scherpe kweekkamer-adviezen.",
+    },
+    {
+        "id": "C01",
+        "kind": "code",
+        "language": "python",
+        "title": "Code-bouwsteen: Dauwpunt & Condensatie-risico Detector (Python)",
+        "recommended_ai": "claude",
+        "focus": "Schrijf één zelfstandige Python-functie `detect_condensation_risk(temp_c: float, humidity_pct: float, wall_temp_delta_c: float = 1.5) -> dict` die zonder externe libraries dauwpunt (Magnus-formule) en condens-risico (low/medium/high) berekent voor de Pi.",
+    },
+    {
+        "id": "C02",
+        "kind": "code",
+        "language": "swift",
+        "title": "Code-bouwsteen: Groeifase Klimaat-Score Helper (Swift)",
+        "recommended_ai": "chatgpt",
+        "focus": "Schrijf één pure Swift functie `computeClimateComfortScore(tempC: Double, humidityPct: Double, targetTempC: Double, targetHumidityPct: Double) -> Int` (0-100) met korte NL-toelichting en XCTest/Swift Testing testje voor in MycoLab.",
     },
 ]
 
@@ -157,18 +187,30 @@ def save_state(state: Dict[str, Any]):
     os.replace(tmp, STATE_FILE)
 
 
-def load_recent_pi_telemetry_snippet() -> str:
-    if not os.path.exists(EXP_FILE):
-        return "(Nog geen live mesh_experiences.json aanwezig; gebruik realistische kweekkamerwaarden: RV 78-94%, Temp 16-24°C, Mist +1.6%/min, FAE -1.2%/min.)"
+def load_recent_pi_telemetry_snippet(pi_host: str = DEFAULT_PI_HOST) -> str:
     try:
-        with open(EXP_FILE, "r", encoding="utf-8") as f:
-            exps = json.load(f)
-        if not isinstance(exps, list) or not exps:
-            return "(mesh_experiences.json is nog leeg.)"
-        sample = exps[-8:]
-        return json.dumps(sample, indent=2, ensure_ascii=False)
+        req = urllib.request.Request(
+            f"http://{pi_host}:8088/api/mesh/history?limit=10",
+            headers={"User-Agent": MYCOLAB_UA},
+        )
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            exps = data.get("experiences") or []
+            if isinstance(exps, list) and exps:
+                return json.dumps(exps[:8], indent=2, ensure_ascii=False)
     except Exception:
-        return "(Kon mesh_experiences.json niet lezen.)"
+        pass
+
+    if os.path.exists(EXP_FILE):
+        try:
+            with open(EXP_FILE, "r", encoding="utf-8") as f:
+                exps = json.load(f)
+            if isinstance(exps, list) and exps:
+                return json.dumps(exps[-8:], indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+    return "(De live Pi verzamelt nu nieuwe tent-events; gebruik realistische waarden: RV 78-94%, Temp 16-24°C, Mist +1.6%/min, FAE -1.2%/min.)"
 
 
 def pick_next_task(state: Dict[str, Any], task_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -187,6 +229,20 @@ def pick_next_task(state: Dict[str, Any], task_id: Optional[str] = None) -> Opti
 def build_prompt_for_task(task: Dict[str, Any], ai_key: str) -> str:
     profile = AI_PROFILES.get(ai_key, AI_PROFILES["chatgpt"])
     count = profile["batch_size"]
+
+    if task.get("kind") == "code":
+        lang = task.get("language", "python").upper()
+        return f"""Je helpt een kleine, 100% zelfstandige bouwsteen schrijven voor MycoLab (slimme culinaire/medicinale paddenstoelenkweek-app).
+
+TAAK [{task['id']}]: {task['title']}
+DOELGROEP-AI PROFIEL: {profile['label']}
+OPDRACHT: {task['focus']}
+
+REGELS:
+1. Gebruik geen externe betaalde libraries of cloud API's.
+2. Focus uitsluitend op culinaire en medicinale teelt (App Store Guideline 1.4.3).
+3. Geef één schoon {lang}-codeblok met duidelijke docstrings en één korte unit test. Geen overbodige tekst eromheen."""
+
     extra_ctx = ""
     if task["id"] == "L01":
         extra_ctx = f"\nEchte telemetry-logs van onze Raspberry Pi:\n{load_recent_pi_telemetry_snippet()}\n"
@@ -216,6 +272,18 @@ INSTRUCTIE VOOR JOUW ANTWOORD:
 Begin direct met regel 1 van de {count} JSONL-regels."""
 
 
+def build_custom_prompt(topic: str, ai_key: str, kind: str = "jsonl", language: str = "python") -> str:
+    clean_topic = topic.strip() or "Algemene culinaire teelt optimalisatie"
+    pseudo_task = {
+        "id": "CUSTOM",
+        "kind": kind if kind in ("jsonl", "eval", "code") else "jsonl",
+        "language": language if language in ("python", "swift") else "python",
+        "title": f"Vrij Onderwerp: {clean_topic[:80]}",
+        "focus": clean_topic,
+    }
+    return build_prompt_for_task(pseudo_task, ai_key)
+
+
 def contains_blocked_terms(text: str) -> Optional[str]:
     low = text.lower()
     for term in BLOCKED_TERMS:
@@ -229,7 +297,6 @@ def extract_valid_chatml_records(raw_text: str) -> Tuple[List[Dict[str, Any]], L
     records: List[Dict[str, Any]] = []
     warnings: List[str] = []
 
-    # Strip markdown fences if present
     cleaned = re.sub(r"```(?:jsonl|json)?", "", raw_text, flags=re.IGNORECASE).replace("```", "")
 
     candidates: List[str] = []
@@ -238,7 +305,6 @@ def extract_valid_chatml_records(raw_text: str) -> Tuple[List[Dict[str, Any]], L
         if s.startswith("{") and s.endswith("}"):
             candidates.append(s)
 
-    # Fallback: try parsing multi-line JSON objects if AI pretty-printed JSON
     if not candidates:
         for match in re.finditer(r"\{.*?\}(?=\s*(?:\{|$))", cleaned, flags=re.DOTALL):
             candidates.append(match.group(0))
@@ -281,6 +347,13 @@ def extract_valid_chatml_records(raw_text: str) -> Tuple[List[Dict[str, Any]], L
     return records, warnings
 
 
+def extract_code_snippet(raw_text: str, language: str = "python") -> str:
+    m = re.search(r"```(?:python|swift|py)?\s*\n(.*?)```", raw_text, flags=re.DOTALL | re.IGNORECASE)
+    if m:
+        return m.group(1).strip() + "\n"
+    return raw_text.strip() + "\n"
+
+
 def deduplicate_and_append(records: List[Dict[str, Any]], dest_path: str) -> Tuple[int, int]:
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     seen_hashes = set()
@@ -319,8 +392,7 @@ def deduplicate_and_append(records: List[Dict[str, Any]], dest_path: str) -> Tup
     return added, len(existing)
 
 
-def rebuild_merged_train_valid():
-    """Voegt build_dataset output samen met de geïmporteerde forge_corpus.jsonl tot train.jsonl & valid.jsonl."""
+def rebuild_merged_train_valid() -> Tuple[int, int]:
     all_rows: List[Dict[str, Any]] = []
     seen = set()
 
@@ -357,26 +429,289 @@ def rebuild_merged_train_valid():
     return len(train_items), len(valid_items)
 
 
-def cmd_status(state: Dict[str, Any]):
+def list_extensions() -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not os.path.exists(EXTENSIONS_DIR):
+        return items
+    for fname in sorted(os.listdir(EXTENSIONS_DIR), reverse=True):
+        if fname.startswith("."):
+            continue
+        fpath = os.path.join(EXTENSIONS_DIR, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                content = f.read()
+            items.append({
+                "filename": fname,
+                "path": fpath,
+                "size_bytes": len(content.encode("utf-8")),
+                "lines": len(content.splitlines()),
+                "preview": "\n".join(content.splitlines()[:18]),
+                "content": content,
+            })
+        except Exception:
+            pass
+    return items
+
+
+def get_live_environment_status(pi_host: str = DEFAULT_PI_HOST, ollama_url: str = "http://localhost:11434") -> Dict[str, Any]:
+    pi_info: Dict[str, Any] = {"online": False, "host": pi_host, "online_nodes": 0, "insights": 0, "readiness_pct": 0}
+    try:
+        req = urllib.request.Request(
+            f"http://{pi_host}:8088/api/mesh/context",
+            headers={"User-Agent": MYCOLAB_UA},
+        )
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            ctx = json.loads(resp.read().decode("utf-8"))
+            if ctx.get("success"):
+                pi_info["online"] = True
+                pi_info["insights"] = len(ctx.get("recent_insights") or [])
+                pi_info["readiness_pct"] = ctx.get("phase2_readiness_pct") or 0
+                pi_info["sensor"] = ctx.get("sensor")
+        req2 = urllib.request.Request(
+            f"http://{pi_host}:8088/api/mesh/nodes",
+            headers={"User-Agent": MYCOLAB_UA},
+        )
+        with urllib.request.urlopen(req2, timeout=1.5) as resp2:
+            nd = json.loads(resp2.read().decode("utf-8"))
+            pi_info["online_nodes"] = len([n for n in (nd.get("nodes") or []) if n.get("is_online")])
+    except Exception:
+        pass
+
+    ollama_info: Dict[str, Any] = {"online": False, "url": ollama_url, "models": []}
+    try:
+        with urllib.request.urlopen(f"{ollama_url.rstrip('/')}/api/tags", timeout=1.2) as resp:
+            tags = json.loads(resp.read().decode("utf-8"))
+            ollama_info["online"] = True
+            ollama_info["models"] = [m.get("name") for m in (tags.get("models") or []) if m.get("name")]
+    except Exception:
+        pass
+
+    model_info: Dict[str, Any] = {
+        "weights_ready": os.path.exists(WEIGHTS_FILE),
+        "coreml_ready": os.path.exists(COREML_PKG),
+        "mae_pct": None,
+        "training_samples": 0,
+    }
+    if os.path.exists(WEIGHTS_FILE):
+        try:
+            with open(WEIGHTS_FILE, "r", encoding="utf-8") as f:
+                w = json.load(f)
+            model_info["mae_pct"] = w.get("mae_pct")
+            model_info["training_samples"] = w.get("training_samples", 0)
+        except Exception:
+            pass
+
+    return {"pi": pi_info, "ollama": ollama_info, "model": model_info}
+
+
+def get_forge_overview(include_live_env: bool = False) -> Dict[str, Any]:
+    state = load_state()
     done = set(state.get("completed") or [])
-    total = len(FORGE_TASKS)
+    runs = state.get("runs") or []
+
+    task_contributors: Dict[str, List[str]] = {}
+    for r in runs:
+        tid = str(r.get("task_id") or "")
+        ai = str(r.get("source_ai") or "")
+        if tid and ai:
+            task_contributors.setdefault(tid, [])
+            if ai not in task_contributors[tid]:
+                task_contributors[tid].append(ai)
+
     corpus_count = sum(1 for _ in open(CORPUS_FILE, encoding="utf-8")) if os.path.exists(CORPUS_FILE) else 0
     eval_count = sum(1 for _ in open(EVAL_FILE, encoding="utf-8")) if os.path.exists(EVAL_FILE) else 0
     train_count = sum(1 for _ in open(TRAIN_FILE, encoding="utf-8")) if os.path.exists(TRAIN_FILE) else 0
+    valid_count = sum(1 for _ in open(VALID_FILE, encoding="utf-8")) if os.path.exists(VALID_FILE) else 0
 
-    print(f"\n=== MycoAI Task Forge Status ({len(done)}/{total} taken afgerond) ===")
-    print(f"Dataset totaal: train.jsonl={train_count}, forge_corpus.jsonl={corpus_count}, eval.jsonl={eval_count}\n")
+    tasks_out = []
     for t in FORGE_TASKS:
-        mark = "[x]" if t["id"] in done else "[ ]"
-        print(f"  {mark} {t['id']} ({t['recommended_ai']:7s}) — {t['title']}")
+        item = dict(t)
+        item["completed"] = t["id"] in done
+        item["contributors"] = task_contributors.get(t["id"], [])
+        tasks_out.append(item)
+
     nxt = pick_next_task(state)
-    if nxt:
-        print(f"\nVolgende taak: {nxt['id']} -> draai: python3 MeshAITraining/ai_task_forge.py next --ai {nxt['recommended_ai']} --copy\n")
+    result: Dict[str, Any] = {
+        "tasks": tasks_out,
+        "next_task_id": nxt["id"] if nxt else None,
+        "completed_count": len(done),
+        "total_tasks": len(FORGE_TASKS),
+        "counts": {
+            "train": train_count,
+            "valid": valid_count,
+            "corpus": corpus_count,
+            "eval": eval_count,
+            "extensions": len(list_extensions()),
+        },
+        "ai_profiles": AI_PROFILES,
+        "recent_runs": list(reversed(runs[-15:])),
+        "extensions": [
+            {k: v for k, v in ext.items() if k != "content"}
+            for ext in list_extensions()
+        ],
+    }
+    if include_live_env:
+        result["env"] = get_live_environment_status()
+    return result
+
+
+def ingest_text(
+    raw_text: str,
+    task_id: Optional[str] = None,
+    ai_name: Optional[str] = None,
+    custom_kind: Optional[str] = None,
+    custom_language: str = "python",
+) -> Dict[str, Any]:
+    state = load_state()
+    tid = task_id or state.get("active_task_id")
+    is_custom = tid == "CUSTOM"
+    task = None if is_custom else (pick_next_task(state, task_id=tid) if tid else None)
+
+    eff_kind = (custom_kind if is_custom else (task.get("kind") if task else "jsonl")) or "jsonl"
+    eff_lang = (custom_language if is_custom else (task.get("language") if task else "python")) or "python"
+
+    if eff_kind == "code":
+        blocked = contains_blocked_terms(raw_text)
+        if blocked:
+            return {"success": False, "error": f"Geweigerd door Guideline 1.4.3 filter ('{blocked}')."}
+        ext = "swift" if eff_lang == "swift" else "py"
+        code = extract_code_snippet(raw_text, eff_lang)
+        if len(code.strip()) < 20:
+            return {"success": False, "error": "Geen bruikbare code gevonden in de plaktekst."}
+        os.makedirs(EXTENSIONS_DIR, exist_ok=True)
+        prefix = tid if (tid and tid != "CUSTOM") else "CUSTOM"
+        dest_file = os.path.join(EXTENSIONS_DIR, f"{prefix}_{int(time.time())}.{ext}")
+        with open(dest_file, "w", encoding="utf-8") as f:
+            f.write(code)
+        if not is_custom and tid and tid not in (state.get("completed") or []):
+            state.setdefault("completed", []).append(tid)
+        state.setdefault("runs", []).append({
+            "timestamp": time.time(),
+            "task_id": tid or "CUSTOM",
+            "source_ai": ai_name or state.get("active_ai") or "external_free_ai",
+            "parsed": 1,
+            "added_unique": 1,
+            "artifact_path": dest_file,
+        })
+        save_state(state)
+        return {
+            "success": True,
+            "kind": "code",
+            "saved_path": dest_file,
+            "parsed": 1,
+            "added_unique": 1,
+            "warnings": [],
+            "overview": get_forge_overview(),
+        }
+
+    dest = EVAL_FILE if eff_kind == "eval" else CORPUS_FILE
+    records, warnings = extract_valid_chatml_records(raw_text)
+    if not records:
+        return {
+            "success": False,
+            "error": "Geen geldige ChatML JSONL-regels gevonden in je plaktekst.",
+            "warnings": warnings,
+        }
+
+    added, total_dest = deduplicate_and_append(records, dest)
+    tr_n, va_n = rebuild_merged_train_valid()
+
+    if not is_custom and tid and tid not in (state.get("completed") or []):
+        state.setdefault("completed", []).append(tid)
+    state.setdefault("runs", []).append({
+        "timestamp": time.time(),
+        "task_id": tid or "manual",
+        "source_ai": ai_name or state.get("active_ai") or "external_free_ai",
+        "parsed": len(records),
+        "added_unique": added,
+    })
+    save_state(state)
+
+    return {
+        "success": True,
+        "kind": eff_kind,
+        "dest_file": dest,
+        "parsed": len(records),
+        "added_unique": added,
+        "total_dest": total_dest,
+        "train_count": tr_n,
+        "valid_count": va_n,
+        "warnings": warnings,
+        "overview": get_forge_overview(),
+    }
+
+
+def run_ollama_for_task(
+    model: str = "qwen3.5:4b",
+    endpoint: str = "http://localhost:11434",
+    task_id: Optional[str] = None,
+    custom_topic: Optional[str] = None,
+    custom_kind: str = "jsonl",
+    custom_language: str = "python",
+) -> Dict[str, Any]:
+    state = load_state()
+    if custom_topic and custom_topic.strip():
+        prompt = build_custom_prompt(custom_topic, "ollama", kind=custom_kind, language=custom_language)
+        eff_tid = "CUSTOM"
     else:
-        print("\nAlle geplande Forge-taken zijn afgerond! Klaar voor train_and_export.py.\n")
+        task = pick_next_task(state, task_id=task_id)
+        if not task:
+            return {"success": False, "error": "Geen openstaande taak gevonden."}
+        prompt = build_prompt_for_task(task, "ollama")
+        eff_tid = task["id"]
+
+    payload = json.dumps({
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "options": {"temperature": 0.3, "num_predict": 1600},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{endpoint.rstrip('/')}/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            output_text = str(data.get("response") or "")
+    except Exception as e:
+        return {"success": False, "error": f"Lokale Ollama niet bereikbaar op {endpoint} ({e}). Open Ollama.app even op je Mac."}
+
+    os.makedirs(FORGE_DIR, exist_ok=True)
+    with open(os.path.join(FORGE_DIR, f"ollama_{eff_tid}_raw.txt"), "w", encoding="utf-8") as f:
+        f.write(output_text)
+
+    res = ingest_text(
+        output_text,
+        task_id=eff_tid,
+        ai_name=f"ollama:{model}",
+        custom_kind=custom_kind,
+        custom_language=custom_language,
+    )
+    res["raw_output"] = output_text
+    return res
 
 
-def cmd_next(state: Dict[str, Any], ai_key: Optional[str], task_id: Optional[str], copy_clip: bool):
+def cmd_status():
+    ov = get_forge_overview()
+    print(f"\n=== MycoAI Task Forge Status ({ov['completed_count']}/{ov['total_tasks']} taken afgerond) ===")
+    c = ov["counts"]
+    print(f"Dataset totaal: train.jsonl={c['train']}, valid.jsonl={c['valid']}, forge_corpus.jsonl={c['corpus']}, eval.jsonl={c['eval']}, extensions={c['extensions']}\n")
+    for t in ov["tasks"]:
+        mark = "[x]" if t["completed"] else "[ ]"
+        print(f"  {mark} {t['id']} ({t['recommended_ai']:7s} | {t['kind']:5s}) — {t['title']}")
+    if ov["next_task_id"]:
+        nxt = next(t for t in ov["tasks"] if t["id"] == ov["next_task_id"])
+        print(f"\nVolgende taak: {nxt['id']} -> python3 MeshAITraining/ai_task_forge.py next --ai {nxt['recommended_ai']} --copy")
+    print("Visuele Web Studio: python3 MeshAITraining/forge_studio.py\n")
+
+
+def cmd_next(ai_key: Optional[str], task_id: Optional[str], copy_clip: bool):
+    state = load_state()
     task = pick_next_task(state, task_id=task_id)
     if not task:
         print("[Forge] Alle taken in de backlog zijn al voltooid (of taak-ID niet gevonden).")
@@ -408,7 +743,7 @@ def cmd_next(state: Dict[str, Any], ai_key: Optional[str], task_id: Optional[str
     print(f"Plak het antwoord daarna terug met: python3 MeshAITraining/ai_task_forge.py ingest --from-clipboard --task {task['id']}")
 
 
-def cmd_ingest(state: Dict[str, Any], input_file: Optional[str], from_clipboard: bool, task_id: Optional[str], ai_name: Optional[str]):
+def cmd_ingest(input_file: Optional[str], from_clipboard: bool, task_id: Optional[str], ai_name: Optional[str]):
     if from_clipboard:
         raw = subprocess.check_output(["pbpaste"]).decode("utf-8", errors="replace")
     elif input_file:
@@ -417,66 +752,17 @@ def cmd_ingest(state: Dict[str, Any], input_file: Optional[str], from_clipboard:
     else:
         raise SystemExit("Geef een bestandspad op of gebruik --from-clipboard")
 
-    tid = task_id or state.get("active_task_id")
-    task = pick_next_task(state, task_id=tid) if tid else None
-    dest = EVAL_FILE if (task and task["kind"] == "eval") else CORPUS_FILE
-
-    records, warnings = extract_valid_chatml_records(raw)
-    for w in warnings:
+    res = ingest_text(raw, task_id=task_id, ai_name=ai_name)
+    for w in res.get("warnings") or []:
         print(f"  [Waarschuwing] {w}")
-
-    if not records:
-        print("[Forge] Geen geldige trainingsregels gevonden in de invoer. Taak blijft open.")
+    if not res.get("success"):
+        print(f"[Forge] Fout: {res.get('error')}")
         return
-
-    added, total_dest = deduplicate_and_append(records, dest)
-    tr_n, va_n = rebuild_merged_train_valid()
-
-    if tid and tid not in (state.get("completed") or []):
-        state.setdefault("completed", []).append(tid)
-    state.setdefault("runs", []).append({
-        "timestamp": time.time(),
-        "task_id": tid or "manual",
-        "source_ai": ai_name or state.get("active_ai") or "external_free_ai",
-        "parsed": len(records),
-        "added_unique": added,
-    })
-    save_state(state)
-
-    print(f"[Forge] Succes! {len(records)} gevalideerd, {added} nieuw toegevoegd -> {dest} (totaal {total_dest}).")
-    print(f"[Forge] Samengevoegde dataset bijgewerkt: train.jsonl={tr_n}, valid.jsonl={va_n}.")
-
-
-def cmd_run_ollama(state: Dict[str, Any], model: str, endpoint: str, task_id: Optional[str]):
-    task = pick_next_task(state, task_id=task_id)
-    if not task:
-        print("[Forge] Geen openstaande taak gevonden.")
-        return
-
-    prompt = build_prompt_for_task(task, "ollama")
-    print(f"[Forge] Taak {task['id']} ({task['title']}) wordt lokaal uitgevoerd door Ollama '{model}'...")
-    payload = json.dumps({
-        "model": model,
-        "prompt": prompt,
-        "stream": False,
-        "options": {"temperature": 0.3, "num_predict": 1400},
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        f"{endpoint.rstrip('/')}/api/generate",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=120.0) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        output_text = str(data.get("response") or "")
-
-    out_dump = os.path.join(FORGE_DIR, f"ollama_{task['id']}_raw.txt")
-    os.makedirs(FORGE_DIR, exist_ok=True)
-    with open(out_dump, "w", encoding="utf-8") as f:
-        f.write(output_text)
-
-    cmd_ingest(state, out_dump, False, task["id"], f"ollama:{model}")
+    if res.get("kind") == "code":
+        print(f"[Forge] Code-bouwsteen opgeslagen in: {res.get('saved_path')}")
+    else:
+        print(f"[Forge] Succes! {res['parsed']} gevalideerd, {res['added_unique']} nieuw toegevoegd -> {res['dest_file']}")
+        print(f"[Forge] Samengevoegde dataset: train.jsonl={res['train_count']}, valid.jsonl={res['valid_count']}")
 
 
 def main():
@@ -502,16 +788,19 @@ def main():
     p_ol.add_argument("--task", default=None)
 
     args = parser.parse_args()
-    state = load_state()
 
     if args.cmd == "status":
-        cmd_status(state)
+        cmd_status()
     elif args.cmd == "next":
-        cmd_next(state, args.ai, args.task, args.copy)
+        cmd_next(args.ai, args.task, args.copy)
     elif args.cmd == "ingest":
-        cmd_ingest(state, args.file, args.from_clipboard, args.task, args.ai)
+        cmd_ingest(args.file, args.from_clipboard, args.task, args.ai)
     elif args.cmd == "run-ollama":
-        cmd_run_ollama(state, args.model, args.url, args.task)
+        res = run_ollama_for_task(model=args.model, endpoint=args.url, task_id=args.task)
+        if not res.get("success"):
+            print(f"[Forge] Fout: {res.get('error')}")
+        else:
+            print(f"[Forge] Ollama klaar! {res.get('added_unique')} nieuwe voorbeelden toegevoegd.")
 
 
 if __name__ == "__main__":

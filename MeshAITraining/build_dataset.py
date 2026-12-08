@@ -5,20 +5,25 @@ MycoMesh Sovereign Dataset Builder (100% Lokaal)
 Bouwt `dataset/chamber_samples.csv`, `dataset/train.jsonl` en `dataset/valid.jsonl` op basis van:
 1. Echte kweekruimte-ervaringen (`PiServer/mesh_experiences.json` of live `GET /api/mesh/history`)
 2. Culinaire & medicinale mycologie-presets (Guideline 1.4.3 compliant)
-3. Optionele lokale Ollama Teacher-distillatie (`qwen3.5:4b` op http://localhost:11434)
+3. Samengevoegde kennis uit de Multi-AI Task Forge (`dataset/forge_corpus.jsonl`)
+4. Optionele lokale Ollama Teacher-distillatie (`qwen3.5:4b` op http://localhost:11434)
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR = os.path.dirname(BASE_DIR)
+OUT_DIR = os.path.join(BASE_DIR, "dataset")
 DEFAULT_EXP_FILE = os.path.join(ROOT_DIR, "PiServer", "mesh_experiences.json")
+FORGE_CORPUS_FILE = os.path.join(OUT_DIR, "forge_corpus.jsonl")
+MYCOLAB_UA = "MycoLab/1.0 CFNetwork/1568 Darwin/24.0"
 
 CULINARY_MEDICINAL_SPECIES = [
     {
@@ -56,7 +61,8 @@ def load_experiences(pi_host: Optional[str], pi_port: int, local_file: str) -> L
     if pi_host:
         url = f"http://{pi_host}:{pi_port}/api/mesh/history?limit=300"
         try:
-            with urllib.request.urlopen(url, timeout=4.0) as resp:
+            req = urllib.request.Request(url, headers={"User-Agent": MYCOLAB_UA})
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 exps = data.get("experiences") or []
                 if isinstance(exps, list):
@@ -75,7 +81,7 @@ def load_experiences(pi_host: Optional[str], pi_port: int, local_file: str) -> L
         except Exception as e:
             print(f"[Dataset] Kon {local_file} niet lezen: {e}")
 
-    print("[Dataset] Nog geen mesh_experiences.json gevonden; gebruik synthetische baseline-fysica.")
+    print("[Dataset] Nog geen lokale mesh_experiences gevonden; gebruik deterministische basis-fysica.")
     return []
 
 
@@ -227,6 +233,36 @@ def build_chatml_examples(
     return examples
 
 
+def load_forge_corpus_examples() -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    if not os.path.exists(FORGE_CORPUS_FILE):
+        return rows
+    with open(FORGE_CORPUS_FILE, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+                if isinstance(obj.get("messages"), list):
+                    rows.append(obj)
+            except Exception:
+                pass
+    return rows
+
+
+def deduplicate_examples(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seen = set()
+    out: List[Dict[str, Any]] = []
+    for obj in rows:
+        user_msg = next((m.get("content", "") for m in obj.get("messages", []) if m.get("role") == "user"), "")
+        h = hashlib.sha256(str(user_msg).strip().lower().encode("utf-8")).hexdigest()
+        if h not in seen:
+            seen.add(h)
+            out.append(obj)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build sovereign local training data for MycoMesh AI")
     parser.add_argument("--pi-host", default=None, help="Optional Raspberry Pi LAN/Tailscale IP")
@@ -256,12 +292,15 @@ def main():
         writer.writeheader()
         writer.writerows(tabular)
 
-    examples = build_chatml_examples(
+    base_examples = build_chatml_examples(
         experiences,
         use_ollama=args.use_ollama_teacher,
         ollama_model=args.ollama_model,
         ollama_url=args.ollama_url,
     )
+    forge_examples = load_forge_corpus_examples()
+    examples = deduplicate_examples(base_examples + forge_examples)
+
     split_idx = max(1, int(len(examples) * 0.85))
     train_items = examples[:split_idx]
     valid_items = examples[split_idx:] or examples[-1:]
@@ -273,7 +312,7 @@ def main():
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     print(f"[Dataset] Klaar! {len(tabular)} CSV-rijen -> {csv_path}")
-    print(f"[Dataset] Train={len(train_items)} voorbeelden, Valid={len(valid_items)} voorbeelden in {OUT_DIR}")
+    print(f"[Dataset] Basis={len(base_examples)} + Forge={len(forge_examples)} -> Train={len(train_items)}, Valid={len(valid_items)} in {OUT_DIR}")
 
 
 if __name__ == "__main__":
