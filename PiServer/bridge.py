@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 import tinytuya
 
-app = FastAPI(title="MycoLab 24/7 Pi Lab Hub Bridge", version="3.1.0")
+app = FastAPI(title="MycoLab 24/7 Pi Lab Hub Bridge", version="3.2.0", docs_url=None, redoc_url=None, openapi_url=None)
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 USB_PATH = "/mnt/pi-storage"
@@ -199,6 +199,14 @@ def save_database(data: Dict[str, Any], client_name: str = "Client") -> Dict[str
             if "smartDevices" in data or "environmentConfig" in data:
                 try:
                     sync_schedules_from_db(data)
+                    try:
+                        env_cfg = data.get("environmentConfig") or {}
+                        app_code = str(env_cfg.get("cleanroomAccessCode") or "").strip()
+                        if len(app_code) >= 6:
+                            from kiosk_auth import sync_password_from_app
+                            sync_password_from_app(STORAGE_DIR, app_code)
+                    except Exception as auth_sync_err:
+                        print(f"⚠️ [Pi Auth] Kon cleanroomAccessCode uit database niet syncen: {auth_sync_err}")
                 except Exception as e:
                     print(f"⚠️ [Pi DB] Automatisch syncen van schema's uit database mislukt: {e}")
                     
@@ -219,73 +227,184 @@ def save_database(data: Dict[str, Any], client_name: str = "Client") -> Dict[str
             print(f"❌ [Pi DB] Opslaan database mislukt: {e}")
             raise HTTPException(status_code=500, detail=f"Opslaan mislukt: {str(e)}")
 
+def _canonical_device_type(t: Optional[str]) -> str:
+    clean = (t or "").strip().lower()
+    if clean in ("exhaustfan", "fan"):
+        return "ExhaustFan"
+    if clean in ("light", "growlight"):
+        return "Light"
+    if clean == "humidifier":
+        return "Humidifier"
+    return (t or "").strip()
+
+def _to_unix_ts(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        v = float(val)
+        if v <= 0:
+            return None
+        return v + 978307200.0 if v < 1000000000.0 else v
+    if isinstance(val, str) and val.strip():
+        try:
+            s = val.strip().replace("Z", "+00:00")
+            return datetime.fromisoformat(s).timestamp()
+        except Exception:
+            try:
+                v = float(val)
+                if v <= 0:
+                    return None
+                return v + 978307200.0 if v < 1000000000.0 else v
+            except Exception:
+                return None
+    return None
+
+def _schedule_matches_device(sched_item: Dict[str, Any], dev_id: Optional[str] = None, name: Optional[str] = None, dev_type: Optional[str] = None) -> bool:
+    s_id = str(sched_item.get("device_id") or "").strip().lower()
+    s_name = str(sched_item.get("name") or "").strip().lower()
+    s_type = _canonical_device_type(sched_item.get("type"))
+    c_id = str(dev_id or "").strip().lower()
+    c_name = str(name or "").strip().lower()
+    c_type = _canonical_device_type(dev_type)
+
+    if c_id and s_id and s_id == c_id:
+        return True
+    if c_name and s_name and s_name == c_name:
+        return True
+    if s_id:
+        resolved = resolve_device(s_id, s_type)
+        if resolved and c_id and resolved.get("id", "").lower() == c_id:
+            return True
+    if c_type and s_type and s_type == c_type:
+        return True
+    return False
+
+def _get_latest_humidity(env_cfg: Optional[Dict[str, Any]] = None) -> Optional[float]:
+    now_ts = time.time()
+    reading = CLIMATE_STATE.get("latest_reading")
+    if isinstance(reading, dict):
+        r_ts = _to_unix_ts(reading.get("timestamp"))
+        if reading.get("humidity") is not None and (not r_ts or (now_ts - r_ts) < 7200):
+            try:
+                return float(reading["humidity"])
+            except Exception:
+                pass
+    if env_cfg is None:
+        db = load_database() or {}
+        env_cfg = db.get("environmentConfig", {})
+    if isinstance(env_cfg, dict):
+        s_ts = _to_unix_ts(env_cfg.get("latestSensorReadingTime"))
+        m_ts = _to_unix_ts(env_cfg.get("manualReadingTime"))
+        s_hum = env_cfg.get("latestSensorHumidityPct")
+        m_hum = env_cfg.get("manualHumidityPct")
+        if m_ts and m_hum is not None and (now_ts - m_ts) < 7200 and (not s_ts or m_ts >= s_ts):
+            return float(m_hum)
+        if s_ts and s_hum is not None and (now_ts - s_ts) < 7200:
+            return float(s_hum)
+    return None
+
 def sync_schedules_from_db(db_data: Dict[str, Any]):
     current_sched = load_schedules()
     existing_starts = {}
     for s in current_sched.get("schedules", []):
-        if "device_id" in s and s.get("cycle_start_time"):
-            existing_starts[str(s["device_id"]).lower()] = s["cycle_start_time"]
-        if "name" in s and s.get("cycle_start_time"):
-            existing_starts[str(s["name"]).lower()] = s["cycle_start_time"]
+        cs_ts = _to_unix_ts(s.get("cycle_start_time"))
+        if not cs_ts:
+            continue
+        if s.get("device_id"):
+            existing_starts[str(s["device_id"]).lower()] = cs_ts
+        if s.get("name"):
+            existing_starts[str(s["name"]).lower()] = cs_ts
+        c_type = _canonical_device_type(s.get("type"))
+        if c_type:
+            existing_starts[f"_type:{c_type.lower()}"] = cs_ts
 
     env = db_data.get("environmentConfig", {})
-    autopilot_on = env.get("isAutopilotEnabled", True) if isinstance(env, dict) else True
-    
+    if not isinstance(env, dict):
+        env = {}
+    autopilot_on = bool(env.get("isAutopilotEnabled", True))
+    maintenance_on = bool(env.get("isMaintenanceModeActive", False))
+    now_ts = time.time()
+
     devices_list = db_data.get("smartDevices", [])
     if not isinstance(devices_list, list):
         return
-        
+
     schedules = []
     for dev in devices_list:
         if not isinstance(dev, dict): continue
-        d_type = dev.get("deviceType", "")
-        if d_type == "Sensor": continue
-        
+        raw_type = dev.get("deviceType", "")
+        if raw_type == "Sensor": continue
+
         name = dev.get("name", "")
         dev_id = dev.get("tuyaDeviceID") or name
-        is_light = d_type == "Light" or any(k in name.lower() for k in ["lamp", "licht", "growlight"])
-        
+        is_light = raw_type == "Light" or any(k in name.lower() for k in ["lamp", "licht", "growlight"])
+        canon_type = "Light" if is_light else _canonical_device_type(raw_type)
+        auto_control = bool(dev.get("autoControlEnabled", True))
+        autopilot_mode = str(dev.get("autopilotMode") or "auto")
+        eff_from = _to_unix_ts(dev.get("scheduleEffectiveFrom")) or 0.0
+
+        override_until = _to_unix_ts(dev.get("manualOverrideUntil")) or 0.0
+        override_state = dev.get("manualOverrideState")
+        is_override = bool(override_until > now_ts and override_state is not None) if "manualOverrideUntil" in dev else bool(dev.get("isManualOverrideActive", False))
+
         item = {
             "device_id": dev_id,
             "name": name,
-            "type": "Light" if is_light else d_type,
+            "type": canon_type,
             "mode": "cycle" if is_light else "interval",
-            "manual_override": dev.get("isManualOverrideActive", False),
-            "manual_override_state": dev.get("isOn", False)
+            "auto_control_enabled": auto_control,
+            "autopilot_mode": autopilot_mode,
+            "schedule_effective_from": eff_from,
+            "manual_override": is_override,
+            "manual_override_state": bool(override_state) if override_state is not None else bool(dev.get("isOn", False)),
+            "manual_override_until": override_until
         }
         if is_light:
-            item["light_on_hour"] = dev.get("lightOnHour", 8)
-            item["light_off_hour"] = dev.get("lightOffHour", 20)
+            item["light_on_hour"] = int(dev.get("lightOnHour", 8))
+            item["light_off_hour"] = int(dev.get("lightOffHour", 20))
         else:
-            total_m = (int(dev.get("customIntervalHours") or 0) * 60) + int(dev.get("customIntervalMinutes") or 0)
-            if total_m <= 0:
-                total_m = int(dev.get("totalIntervalMinutes") or 180)
+            if autopilot_mode == "auto" and canon_type == "ExhaustFan":
+                total_m = (int(env.get("faeIntervalHours") or 0) * 60) + int(env.get("faeIntervalMinutes") or 0)
+                if total_m <= 0:
+                    total_m = 180
+                dur_m = max(1, int(env.get("faeDurationMinutes") or 10))
+            elif autopilot_mode == "auto" and canon_type == "Humidifier":
+                total_m = 15
+                dur_m = 4
+            else:
+                total_m = (int(dev.get("customIntervalHours") or 0) * 60) + int(dev.get("customIntervalMinutes") or 0)
+                if total_m <= 0:
+                    total_m = int(dev.get("totalIntervalMinutes") or 180)
+                dur_m = max(1, int(dev.get("customDurationMinutes") or 5))
+
             item["interval_minutes"] = max(1, total_m)
-            item["duration_minutes"] = max(1, int(dev.get("customDurationMinutes") or 5))
-            
-            # Preserve existing cycle_start_time so timers are NEVER reset when database is saved
-            raw_ts = dev.get("cycle_start_time")
-            if not raw_ts and str(dev_id).lower() in existing_starts:
-                raw_ts = existing_starts[str(dev_id).lower()]
-            elif not raw_ts and str(name).lower() in existing_starts:
-                raw_ts = existing_starts[str(name).lower()]
-            elif not raw_ts:
-                raw_ts = dev.get("lastCustomExecutionTime")
-            
-            if raw_ts and float(raw_ts) > 0:
-                ts_val = float(raw_ts)
-                if ts_val < 1000000000.0:
-                    ts_val += 978307200.0
-                item["cycle_start_time"] = ts_val
-            elif str(dev_id).lower() in existing_starts:
-                item["cycle_start_time"] = existing_starts[str(dev_id).lower()]
-            elif str(name).lower() in existing_starts:
-                item["cycle_start_time"] = existing_starts[str(name).lower()]
-            
+            item["duration_minutes"] = max(1, dur_m)
+
+            existing_ts = (
+                existing_starts.get(str(dev_id).lower())
+                or existing_starts.get(str(name).lower())
+                or existing_starts.get(f"_type:{canon_type.lower()}")
+            )
+            incoming_ts = _to_unix_ts(dev.get("cycle_start_time")) or _to_unix_ts(dev.get("lastCustomExecutionTime"))
+
+            if existing_ts and incoming_ts:
+                item["cycle_start_time"] = incoming_ts if incoming_ts > (existing_ts + 2.0) else existing_ts
+            elif existing_ts:
+                item["cycle_start_time"] = existing_ts
+            elif incoming_ts:
+                item["cycle_start_time"] = incoming_ts
+
         schedules.append(item)
-        
+
+    existing_m_until = float(current_sched.get("maintenance_until") or 0)
+    if existing_m_until > time.time() and current_sched.get("maintenance_mode", False):
+        maintenance_on = True
+    else:
+        existing_m_until = 0
     sched_data = {
         "autopilot_enabled": autopilot_on,
+        "maintenance_mode": maintenance_on,
+        "maintenance_until": existing_m_until,
         "last_sync": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "schedules": schedules
     }
@@ -450,6 +569,15 @@ def switch_internal(device_id: str, on: bool, trigger: str = "Handmatig", dev_ty
 
 def run_autopilot_tick():
     sched_data = load_schedules()
+    if sched_data.get("maintenance_mode", False):
+        m_until = float(sched_data.get("maintenance_until") or 0)
+        if m_until > 0 and time.time() >= m_until:
+            sched_data["maintenance_mode"] = False
+            sched_data["maintenance_until"] = 0
+            save_schedules(sched_data)
+            print("✅ [Pi Autopilot] Onderhoudspauze afgelopen — Autopilot automatisch hervat!")
+        else:
+            return
     if not sched_data.get("autopilot_enabled", True):
         return
 
@@ -457,6 +585,7 @@ def run_autopilot_tick():
     now_ts = time.time()
     schedules = sched_data.get("schedules", [])
     updated = False
+    db_cache = None
 
     for item in schedules:
         dev_id = item.get("device_id")
@@ -464,27 +593,34 @@ def run_autopilot_tick():
         if not dev:
             continue
 
-        dev_type = item.get("type", dev.get("type"))
+        dev_type = _canonical_device_type(item.get("type") or dev.get("type"))
         current_state = dev.get("is_on", False)
 
         # Check manual override
-        override_until = float(item.get("manual_override_until") or 0)
-        if 0 < override_until < 1000000000.0:
-            override_until += 978307200.0
-        is_override = item.get("manual_override", False)
+        override_until = _to_unix_ts(item.get("manual_override_until")) or 0.0
+        is_override = bool(item.get("manual_override", False))
         if override_until > 0 and now_ts >= override_until:
             is_override = False
             item["manual_override"] = False
             item["manual_override_until"] = 0
             updated = True
-        
+
         if is_override:
             desired_state = item.get("manual_override_state", current_state)
             if desired_state != current_state:
                 switch_internal(dev["id"], desired_state, trigger="Handmatige Overschrijving Actief")
             continue
 
-        if dev_type in ["Light", "GrowLight"]:
+        # Respect per-device autopilot enable toggle
+        if item.get("auto_control_enabled", True) is False:
+            continue
+
+        # Respect future effective start date/time
+        eff_ts = _to_unix_ts(item.get("schedule_effective_from")) or 0.0
+        if eff_ts > 0 and now_ts < eff_ts:
+            continue
+
+        if dev_type == "Light":
             on_h = int(item.get("light_on_hour", 8))
             off_h = int(item.get("light_off_hour", 20))
             if on_h <= off_h:
@@ -495,20 +631,20 @@ def run_autopilot_tick():
             if should_be_on != current_state:
                 switch_internal(dev["id"], should_be_on, trigger=f"Pi Autopilot: Lichtschema ({'AAN' if should_be_on else 'UIT'})")
 
-        elif dev_type in ["ExhaustFan", "Fan", "Humidifier"]:
+        elif dev_type in ["ExhaustFan", "Humidifier"]:
             interval_min = max(1, int(item.get("interval_minutes", 180)))
             duration_min = max(1, int(item.get("duration_minutes", 5)))
             period_sec = interval_min * 60
             duration_sec = duration_min * 60
+            autopilot_mode = str(item.get("autopilot_mode") or "customInterval")
 
-            start_ts = item.get("cycle_start_time")
+            start_ts = _to_unix_ts(item.get("cycle_start_time"))
             if not start_ts:
                 item["cycle_start_time"] = now_ts - duration_sec
                 start_ts = item["cycle_start_time"]
                 updated = True
-            elif float(start_ts) < 1000000000.0:
-                item["cycle_start_time"] = float(start_ts) + 978307200.0
-                start_ts = item["cycle_start_time"]
+            elif item.get("cycle_start_time") != start_ts:
+                item["cycle_start_time"] = start_ts
                 updated = True
 
             elapsed = now_ts - start_ts
@@ -525,25 +661,39 @@ def run_autopilot_tick():
                 elapsed = now_ts - start_ts
                 updated = True
 
-            if elapsed < duration_sec:
-                should_be_on = True
+            if dev_type == "Humidifier" and autopilot_mode == "auto":
+                if elapsed < duration_sec:
+                    if current_state:
+                        should_be_on = True
+                    else:
+                        if db_cache is None:
+                            db_cache = load_database() or {}
+                        env_cfg = db_cache.get("environmentConfig", {})
+                        target_hum = float(env_cfg.get("targetHumidityPct", 90.0) or 90.0)
+                        cur_hum = _get_latest_humidity(env_cfg)
+                        should_be_on = (cur_hum is not None and cur_hum < (target_hum - 3.0))
+                else:
+                    should_be_on = False
             else:
-                should_be_on = False
+                should_be_on = (elapsed < duration_sec)
 
             # Interlock Safety for Autopilot Intervals:
-            if should_be_on and dev_type in ["ExhaustFan", "Fan"]:
+            if should_be_on and dev_type == "ExhaustFan":
                 if now_ts < CLIMATE_STATE["exhaust_lockout_until"]:
-                    # Post-mist dwell period in effect! Do not turn on fan to avoid blowing away mist
                     should_be_on = False
 
             if should_be_on and dev_type == "Humidifier":
-                # Check if fan is currently running
                 fan_dev = resolve_device(None, "ExhaustFan") or resolve_device(None, "Fan")
                 if fan_dev and fan_dev.get("is_on"):
                     should_be_on = False
 
             if should_be_on != current_state:
-                switch_internal(dev["id"], should_be_on, trigger=f"Pi Autopilot: Interval ({dev['name']} {'AAN' if should_be_on else 'UIT'})")
+                trigger_lbl = "Sensor" if (dev_type == "Humidifier" and autopilot_mode == "auto") else "Interval"
+                res = switch_internal(dev["id"], should_be_on, trigger=f"Pi Autopilot: {trigger_lbl} ({dev['name']} {'AAN' if should_be_on else 'UIT'})")
+                if should_be_on and res.get("success") and elapsed >= 12:
+                    # Resync cycle_start_time to actual ON timestamp after interlock delay
+                    item["cycle_start_time"] = now_ts
+                    updated = True
 
     if updated:
         save_schedules(sched_data)
@@ -575,7 +725,7 @@ def poll_physical_hardware_status():
                         sched_updated = False
                         n_ts = time.time()
                         for s in sched_data.get("schedules", []):
-                            if (s.get("device_id") and s["device_id"].lower() == dev_id.lower()) or (s.get("name") and s["name"].lower() == dev["name"].lower()):
+                            if _schedule_matches_device(s, dev_id=dev_id, name=dev["name"], dev_type=dev.get("type")):
                                 s_type = s.get("type", dev.get("type"))
                                 if s_type in ["Light", "GrowLight"]:
                                     s["manual_override"] = True
@@ -756,23 +906,29 @@ def switch_device(req: SwitchReq):
         res = switch_internal(req.name, req.on, trigger=req.trigger, dev_type=req.device_type)
     if not res.get("success"):
         raise HTTPException(status_code=500, detail=res.get("error", "Switch mislukt"))
-    
+
+    resolved = resolve_device(req.device_id, req.device_type) or (resolve_device(req.name or "", req.device_type) if req.name else None)
+    match_id = resolved.get("id") if resolved else req.device_id
+    match_name = resolved.get("name") if resolved else (req.name or "")
+    match_type = _canonical_device_type((resolved.get("type") if resolved else None) or req.device_type)
+
     try:
         sched_data = load_schedules()
         sched_updated = False
         n_ts = time.time()
         for s in sched_data.get("schedules", []):
-            if (s.get("device_id") and s["device_id"].lower() == req.device_id.lower()) or (req.name and s.get("name") and s["name"].lower() == req.name.lower()):
-                s_type = s.get("type", req.device_type or "")
-                if s_type in ["Light", "GrowLight"]:
+            if _schedule_matches_device(s, dev_id=match_id, name=match_name, dev_type=match_type) or                _schedule_matches_device(s, dev_id=req.device_id, name=req.name, dev_type=req.device_type):
+                s_type = _canonical_device_type(s.get("type") or match_type)
+                if s_type == "Light":
                     s["manual_override"] = True
                     s["manual_override_state"] = req.on
                     s["manual_override_until"] = n_ts + (4 * 3600)
                     sched_updated = True
-                elif s_type in ["ExhaustFan", "Fan", "Humidifier"]:
+                elif s_type in ["ExhaustFan", "Humidifier"]:
                     dur_sec = max(1, int(s.get("duration_minutes", 5))) * 60
                     s["cycle_start_time"] = n_ts if req.on else (n_ts - dur_sec)
                     s["manual_override"] = False
+                    s["manual_override_until"] = 0
                     sched_updated = True
         if sched_updated:
             save_schedules(sched_data)
@@ -783,16 +939,26 @@ def switch_device(req: SwitchReq):
 
 @app.post("/climate/reading")
 def record_climate_reading(reading: ClimateReadingPayload):
-    CLIMATE_STATE["latest_reading"] = {
+    now_ts = time.time()
+    rec = {
         "humidity": reading.humidity,
         "temperature": reading.temperature,
         "target_humidity": reading.target_humidity,
-        "timestamp": time.time(),
+        "timestamp": now_ts,
         "time_str": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "source": reading.source
+        "source": reading.source or "OpticalHygrometer"
     }
-    print(f"📊 [Pi Hub] Nieuwe klimaatmeting ontvangen ({reading.source}): {reading.humidity}% RV, {reading.temperature}°C")
-    return {"success": True, "reading": CLIMATE_STATE["latest_reading"]}
+    CLIMATE_STATE["latest_reading"] = rec
+    try:
+        scan_path = os.path.join(STORAGE_DIR, "last_optical_scan.json")
+        tmp = scan_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f)
+        os.replace(tmp, scan_path)
+    except Exception:
+        pass
+    print(f"📊 [Pi Hub] Nieuwe klimaatmeting ontvangen ({rec['source']}): {reading.humidity}% RV, {reading.temperature}°C")
+    return {"success": True, "reading": rec}
 
 @app.get("/schedules")
 def get_schedules():
@@ -803,31 +969,58 @@ def set_schedules(payload: SchedulesPayload):
     current_sched = load_schedules()
     existing_starts = {}
     for s in current_sched.get("schedules", []):
-        if "device_id" in s and s.get("cycle_start_time"):
-            existing_starts[str(s["device_id"]).lower()] = s["cycle_start_time"]
-        if "name" in s and s.get("cycle_start_time"):
-            existing_starts[str(s["name"]).lower()] = s["cycle_start_time"]
+        cs_ts = _to_unix_ts(s.get("cycle_start_time"))
+        if not cs_ts:
+            continue
+        if s.get("device_id"):
+            existing_starts[str(s["device_id"]).lower()] = cs_ts
+        if s.get("name"):
+            existing_starts[str(s["name"]).lower()] = cs_ts
+        c_type = _canonical_device_type(s.get("type"))
+        if c_type:
+            existing_starts[f"_type:{c_type.lower()}"] = cs_ts
 
     incoming = []
     for s in payload.schedules:
         item = dict(s)
         dev_id = item.get("device_id")
         name = item.get("name")
-        raw_ts = item.get("cycle_start_time")
-        if not raw_ts or float(raw_ts) <= 0:
-            if dev_id and str(dev_id).lower() in existing_starts:
-                item["cycle_start_time"] = existing_starts[str(dev_id).lower()]
-            elif name and str(name).lower() in existing_starts:
-                item["cycle_start_time"] = existing_starts[str(name).lower()]
-        else:
-            ts_val = float(raw_ts)
-            if ts_val < 1000000000.0:
-                ts_val += 978307200.0
-            item["cycle_start_time"] = ts_val
+        canon_type = _canonical_device_type(item.get("type") or item.get("device_type"))
+        if canon_type:
+            item["type"] = canon_type
+
+        # Normalize duration/effective/override fields if coming from settings payload
+        if "duration_minutes" not in item and "runtime_minutes" in item:
+            item["duration_minutes"] = item["runtime_minutes"]
+        if "auto_control_enabled" not in item and "auto_control" in item:
+            item["auto_control_enabled"] = bool(item["auto_control"])
+        if "schedule_effective_from" in item:
+            item["schedule_effective_from"] = _to_unix_ts(item.get("schedule_effective_from")) or 0.0
+        if "manual_override_until" in item:
+            item["manual_override_until"] = _to_unix_ts(item.get("manual_override_until")) or 0.0
+
+        force_reset = bool(item.pop("force_reset_start", False))
+        incoming_ts = _to_unix_ts(item.get("cycle_start_time")) or _to_unix_ts(item.get("last_execution_time"))
+        existing_ts = (
+            existing_starts.get(str(dev_id or "").lower())
+            or existing_starts.get(str(name or "").lower())
+            or (existing_starts.get(f"_type:{canon_type.lower()}") if canon_type else None)
+        )
+
+        if force_reset and incoming_ts:
+            item["cycle_start_time"] = incoming_ts
+        elif existing_ts and incoming_ts:
+            item["cycle_start_time"] = incoming_ts if incoming_ts > (existing_ts + 1.5) else existing_ts
+        elif existing_ts:
+            item["cycle_start_time"] = existing_ts
+        elif incoming_ts:
+            item["cycle_start_time"] = incoming_ts
+
         incoming.append(item)
 
     sched_data = {
         "autopilot_enabled": payload.autopilot_enabled,
+        "maintenance_mode": current_sched.get("maintenance_mode", False),
         "last_sync": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "schedules": incoming
     }
@@ -1033,25 +1226,36 @@ def delete_timelapse(filename: str):
         return {"success": True, "message": f"{safe_filename} verwijderd"}
     raise HTTPException(status_code=404, detail="Bestand niet gevonden")
 
-# MARK: - Live Camera Endpoints
+# MARK: - Live Camera & WallPanel Landscape Kiosk Cockpit
 
-@app.get("/camera/snapshot")
-def get_camera_snapshot():
-    """Returns the latest captured camera snapshot JPEG from the Pi camera or synthetic frame."""
-    snapshot_path = "/tmp/latest_camera_snapshot.jpg"
-    if os.path.exists(snapshot_path):
-        return FileResponse(path=snapshot_path, media_type="image/jpeg", filename="snapshot.jpg")
-    
-    # Try generating synthetic frame if not yet present
-    try:
-        from camera_publisher import generate_synthetic_snapshot
-        generate_synthetic_snapshot()
-        if os.path.exists(snapshot_path):
-            return FileResponse(path=snapshot_path, media_type="image/jpeg", filename="snapshot.jpg")
-    except Exception:
-        pass
-    
-    raise HTTPException(status_code=503, detail="Camerabeeld nog niet beschikbaar")
+try:
+    from kiosk_cockpit import register_kiosk_routes
+    register_kiosk_routes(app, DEVICES, CLIMATE_STATE, load_database, hub_ctx={
+        "storage_dir": STORAGE_DIR,
+        "timelapse_dir": TIMELAPSE_DIR,
+        "usb_path": USB_PATH,
+        "load_schedules": load_schedules,
+        "save_schedules": save_schedules,
+        "load_logs": load_logs,
+        "save_database": save_database,
+        "switch_internal": switch_internal,
+        "check_livekit_online": check_livekit_online,
+    })
+    print("🌿 [Pi Kiosk] WallPanel Cockpit & Kweekcam geregistreerd op / en /kiosk")
+except Exception as e:
+    print(f"⚠️ [Pi Kiosk] Kon kiosk_cockpit niet registreren: {e}")
+
+try:
+    from kiosk_auth import register_auth_middleware_and_routes
+    register_auth_middleware_and_routes(app, STORAGE_DIR, hub_ctx={
+        "devices": DEVICES,
+        "load_schedules": load_schedules,
+        "save_schedules": save_schedules,
+        "switch_internal": switch_internal,
+    })
+    print("🔐 [Pi Auth] Web-wachtwoordbeveiliging geactiveerd (sessie-cookie vereist voor web & browser)")
+except Exception as e:
+    print(f"⚠️ [Pi Auth] Kon kiosk_auth niet registreren: {e}")
 
 
 @app.get("/camera/status")

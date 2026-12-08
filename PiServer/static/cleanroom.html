@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MycoLab Cleanroom</title>
+    <link rel="stylesheet" href="/static/cleanroom.css?v=8">
+</head>
+<body>
+    <!-- Brightness & Cleanroom Red-Night Overlay -->
+    <div id="brightness-overlay"></div>
+
+    <!-- Top Navigation Bar (Brand Left | Clock Center | Nav Pills Right) -->
+    <header class="top-bar">
+        <div class="brand">
+            <span class="brand-icon">🍄</span>
+            <span class="brand-title">MycoLab</span>
+        </div>
+        <div class="top-clock-center">
+            <span id="top-clock" class="top-clock">--:--</span>
+        </div>
+        <nav class="nav-tabs" id="nav-tabs">
+            <button class="nav-pill active" data-page="0" onclick="goToPage(0)">📡 Live</button>
+            <button class="nav-pill" data-page="1" onclick="goToPage(1)">📊 Grafiek</button>
+            <button class="nav-pill" data-page="2" onclick="goToPage(2)">🍄 <span class="hide-xs">Batches </span>(<span id="batch-count-btn">0</span>)</button>
+            <button class="nav-pill" data-page="3" onclick="goToPage(3)">🎬 <span class="hide-xs">Media</span></button>
+            <button class="nav-pill" data-page="4" onclick="goToPage(4)">📋 <span class="hide-xs">Lab</span></button>
+            <button class="nav-pill" data-page="5" onclick="goToPage(5)">⚙️</button>
+        </nav>
+    </header>
+
+    <!-- Horizontal Swipeable Pages Container -->
+    <div id="pages-scroller" class="pages-scroller">
+
+        <!-- PAGE 1: LIVE COCKPIT (Compact Left Telemetry + Large Right LiveKit Stream) -->
+        <section class="page-slide" id="page-live">
+            <div class="live-grid">
+                <!-- Left Column (~37%): Telemetry + Live Timers -->
+                <div class="pane-left">
+                    <div class="telemetry-grid">
+                        <div class="metric-box" id="box-temp">
+                            <div class="metric-header">
+                                <span class="metric-label">Temp</span>
+                                <span class="metric-sync" id="sync-temp">--</span>
+                            </div>
+                            <div class="metric-val val-blue" id="val-temp">--.-°C</div>
+                            <div class="metric-target" id="target-temp">Doel: 23.5°C</div>
+                        </div>
+                        <div class="metric-box" id="box-hum">
+                            <div class="metric-header">
+                                <span class="metric-label">Vocht</span>
+                                <span class="metric-sync" id="sync-hum">--</span>
+                            </div>
+                            <div class="metric-val val-green" id="val-hum">--.-%</div>
+                            <div class="metric-target" id="target-hum">Doel: 90%</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-header">
+                                <span class="metric-label">VPD</span>
+                                <span class="metric-sync">Druk</span>
+                            </div>
+                            <div class="metric-val val-purple" id="val-vpd">-- kPa</div>
+                            <div class="metric-target">0.2 - 0.5 kPa</div>
+                        </div>
+                        <div class="metric-box" id="box-co2">
+                            <div class="metric-header">
+                                <span class="metric-label">CO2</span>
+                                <span class="metric-sync">Lucht</span>
+                            </div>
+                            <div class="metric-val val-amber" id="val-co2">-- PPM</div>
+                            <div class="metric-target" id="target-co2">&lt; 1000 PPM</div>
+                        </div>
+                    </div>
+
+                    <!-- Laatste fysieke optische sensor scan strip -->
+                    <div class="optical-scan-strip" id="optical-scan-strip">
+                        <span class="opt-ico">📷</span>
+                        <span class="opt-lbl" id="opt-scan-text">Fysieke scan: wachten...</span>
+                    </div>
+
+                    <!-- Autopilot + Live Countdown Timers -->
+                    <div class="timers-card">
+                        <div class="timers-head">
+                            <span class="status-indicator" id="ap-dot"></span>
+                            <span class="timers-title" id="ap-title">Autopilot Timers</span>
+                            <span class="sync-time" id="sync-time">--:--:--</span>
+                        </div>
+                        <div class="timer-rows" id="timer-rows">
+                            <div class="timer-line"><span>💨 Afzuiging:</span><span class="t-val" id="t-fan">--</span></div>
+                            <div class="timer-line"><span>🌫️ Mist:</span><span class="t-val" id="t-mist">--</span></div>
+                        </div>
+                        <div class="autopilot-msg" id="autopilot-log">Pi Autopilot actief...</div>
+                    </div>
+                </div>
+
+                <!-- Right Column (~63%): Larger LiveKit Camera + Plugs + Boosts -->
+                <div class="pane-right">
+                    <div class="cam-preview-box" id="cam-preview-box">
+                        <div id="lk-video-wrap" class="lk-video-wrap" onclick="openCamFullscreen()"></div>
+                        <img id="kweekcam-feed" class="cam-img" src="/camera/snapshot" alt="Kweekcam" onclick="openCamFullscreen()" />
+                        <div class="cam-badge-left" id="cam-status-badge">
+                            <span class="pulsing-dot" id="cam-dot"></span>
+                            <span id="cam-status-text">VERBINDEN...</span>
+                        </div>
+                        <div class="cam-badge-right">
+                            <span class="cam-batt" id="cam-batt-badge" style="display:none;">🔋 --%</span>
+                            <button class="cam-switch-lg" id="cam-switch-btn" onclick="event.stopPropagation(); switchNextCamera()" title="Wissel camera / lens">📷 <span id="cam-active-lbl">Wissel Cam</span> ↻</button>
+                            <button class="cam-mini-btn" id="cam-room-btn" style="display:none;" onclick="event.stopPropagation(); switchNextRoom()" title="Andere camera-iPhone">📹 1/2</button>
+                            <button class="cam-mini-btn" id="cam-rot-btn" onclick="event.stopPropagation(); rotateCameraStream()" title="Draai stream 90°">⟳ <span id="cam-rot-lbl">0°</span></button>
+                            <button class="cam-mini-btn" id="cam-torch-btn" onclick="event.stopPropagation(); toggleCamTorch()" title="Flits aan/uit">🔦</button>
+                            <button class="cam-mini-btn" onclick="event.stopPropagation(); reconnectLiveKit(true)" title="Vernieuw stream">↻</button>
+                            <button class="cam-mini-btn" onclick="event.stopPropagation(); openCamFullscreen()" title="Volledig scherm">⛶</button>
+                        </div>
+                    </div>
+
+                    <!-- 3 Compact Smart Plugs -->
+                    <div class="plugs-row" id="plugs-container">
+                        <div class="plug-card"><div class="plug-name">Laden...</div></div>
+                    </div>
+
+                    <!-- 3 Quick Boost & Maintenance Actions -->
+                    <div class="actions-row actions-row-3">
+                        <button class="action-btn" id="btn-boost-fan" onclick="triggerBoost('ExhaustFan')">
+                            <span>💨</span>
+                            <span class="action-label" id="lbl-boost-fan">FAE (3m)</span>
+                        </button>
+                        <button class="action-btn" id="btn-boost-mist" onclick="triggerBoost('Humidifier')">
+                            <span>🌫️</span>
+                            <span class="action-label" id="lbl-boost-mist">Mist (60s)</span>
+                        </button>
+                        <button class="action-btn" id="btn-maint" onclick="toggleMaintenance()">
+                            <span id="ico-maint">🧰</span>
+                            <span class="action-label" id="lbl-maint">Onderhoud</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+                <!-- PAGE 2: KLIMAAT HISTORIE (24U GRAFIEKEN) -->
+        <section class="page-slide" id="page-history">
+            <div class="subpage-header">
+                <div class="subpage-title">📊 Klimaat Historie &amp; Stabiliteit</div>
+                <div class="filter-pills" id="hist-filters">
+                    <button class="filter-pill" onclick="setHistoryHours(3, this)">3u</button>
+                    <button class="filter-pill" onclick="setHistoryHours(6, this)">6u</button>
+                    <button class="filter-pill" onclick="setHistoryHours(12, this)">12u</button>
+                    <button class="filter-pill active" onclick="setHistoryHours(24, this)">24u</button>
+                    <button class="filter-pill" onclick="loadClimateHistory()">🔄</button>
+                </div>
+            </div>
+            <div class="history-grid">
+                <div class="chart-card">
+                    <div class="chart-head">
+                        <span style="color:#58A6FF;">🌡️ Temp <span class="chart-now val-blue" id="now-chart-temp">--°</span></span>
+                        <span class="chart-stats" id="stats-temp">Min -- • Gem -- • Max --</span>
+                    </div>
+                    <div class="chart-svg-wrap" id="chart-temp"></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-head">
+                        <span style="color:#3FB950;">💧 Vocht <span class="chart-now val-green" id="now-chart-hum">--%</span></span>
+                        <span class="chart-stats" id="stats-hum">Min -- • Gem -- • Max --</span>
+                    </div>
+                    <div class="chart-svg-wrap" id="chart-hum"></div>
+                </div>
+                <div class="chart-card chart-card-wide">
+                    <div class="chart-head">
+                        <div style="display:flex; align-items:center; gap:5px;">
+                            <button class="filter-pill active" id="btn-metric-vpd" onclick="setBottomChartMetric('vpd', this)">💨 VPD</button>
+                            <button class="filter-pill" id="btn-metric-co2" onclick="setBottomChartMetric('co2', this)">🫧 CO2</button>
+                            <span class="chart-now val-purple" id="now-chart-vpd">--</span>
+                        </div>
+                        <span class="chart-stats" id="stats-vpd">Gem VPD: -- kPa • Max CO2: -- PPM</span>
+                    </div>
+                    <div class="chart-svg-wrap" id="chart-vpd"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PAGE 3: BATCHES MET DAGEN-TELLER & SCHAP/RIJ -->
+        <section class="page-slide" id="page-batches">
+            <div class="subpage-header">
+                <div class="subpage-title">🍄 Actieve Kweekbatches &amp; Locaties</div>
+                <div class="filter-pills" id="batch-filters">
+                    <button class="filter-pill active" onclick="setBatchFilter('all', this)">Alle</button>
+                    <button class="filter-pill" onclick="setBatchFilter('colon', this)">Kolonisatie</button>
+                    <button class="filter-pill" onclick="setBatchFilter('fruit', this)">Fructificatie</button>
+                </div>
+            </div>
+            <div class="batches-scroll" id="batches-list-content">
+                <div class="empty-msg">Batches laden...</div>
+            </div>
+        </section>
+
+        <!-- PAGE 3: TIMELAPSE BIOSCOOP & PI LOGBOEK -->
+        <section class="page-slide" id="page-media">
+            <div class="media-grid">
+                <div class="media-card">
+                    <div class="card-head-row">
+                        <span>🎬 Timelapse Bioscoop</span>
+                        <select id="timelapse-select" class="tl-select" onchange="selectTimelapse(this.value)"></select>
+                    </div>
+                    <div class="tl-player-wrap">
+                        <video id="tl-player" controls playsinline loop muted></video>
+                        <div id="tl-empty" class="tl-empty" style="display:none;">Nog geen timelapses op USB stick</div>
+                    </div>
+                    <div class="tl-controls">
+                        <span class="tl-lbl">Snelheid:</span>
+                        <button class="spd-btn" onclick="setTlSpeed(0.25, this)">0.25x</button>
+                        <button class="spd-btn active" onclick="setTlSpeed(0.5, this)">0.5x</button>
+                        <button class="spd-btn" onclick="setTlSpeed(1.0, this)">1x</button>
+                        <button class="spd-btn" onclick="setTlSpeed(2.0, this)">2x</button>
+                        <button class="spd-btn" id="btn-tl-refresh" onclick="loadTimelapseList()">🔄</button>
+                    </div>
+                </div>
+
+                <div class="media-card">
+                    <div class="card-head-row">
+                        <span>📜 Pi Hub &amp; Autopilot Log</span>
+                        <span id="sys-health-badge" class="sys-badge">USB: -- GB</span>
+                    </div>
+                    <div class="logs-scroll" id="logs-list-content">
+                        <div class="empty-msg">Logboek laden...</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+                <!-- PAGE 5: LAB CHECKLIST & NOTITIES -->
+        <section class="page-slide" id="page-lab">
+            <div class="subpage-header">
+                <div class="subpage-title">📋 Cleanroom Checklist &amp; Notities</div>
+                <button class="filter-pill" onclick="resetLabChecklist()">↻ Reset Dag</button>
+            </div>
+            <div class="media-grid">
+                <div class="media-card">
+                    <div class="card-head-row">
+                        <span>✅ Dagelijkse Check</span>
+                        <span class="sys-badge" id="chk-progress">0/0</span>
+                    </div>
+                    <div class="logs-scroll" id="lab-checklist-list"></div>
+                    <div class="lab-add-row">
+                        <input type="text" id="new-chk-input" class="lab-input" placeholder="Nieuw checklist punt..." />
+                        <button type="button" class="lab-add-btn" onclick="addChecklistItem()">+</button>
+                    </div>
+                </div>
+                <div class="media-card">
+                    <div class="card-head-row">
+                        <span>📝 Lab Notities &amp; Aandacht</span>
+                    </div>
+                    <div id="batch-attention-strip" class="batch-attn-strip" style="display:none;"></div>
+                    <div class="logs-scroll" id="lab-notes-list"></div>
+                    <div class="lab-add-row">
+                        <input type="text" id="new-note-input" class="lab-input" placeholder="Korte notitie (bijv. water bijgevuld)..." />
+                        <button type="button" class="lab-add-btn" onclick="addLabNote()">Opslaan</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PAGE 6: CLEANROOM INSTELLINGEN -->
+        <section class="page-slide" id="page-settings">
+            <div class="subpage-header">
+                <div class="subpage-title">⚙️ Cleanroom Kiosk Instellingen</div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <div class="settings-saved" id="settings-saved-msg">✓ Opgeslagen op Pi</div>
+                    <button class="filter-pill" onclick="location.reload()">↻ Herlaad Kiosk</button>
+                </div>
+            </div>
+            <div class="settings-grid">
+                <div class="settings-card">
+                    <div class="set-group-title">🖥️ Scherm, Slaap &amp; Nachtmodus</div>
+                    <div class="set-row">
+                        <span>Auto-slaapstand</span>
+                        <div class="seg-group" id="seg-sleep">
+                            <button class="seg-btn" data-val="0" onclick="updateSetting('sleep_timeout_sec', 0)">Uit</button>
+                            <button class="seg-btn" data-val="30" onclick="updateSetting('sleep_timeout_sec', 30)">30s</button>
+                            <button class="seg-btn" data-val="60" onclick="updateSetting('sleep_timeout_sec', 60)">1m</button>
+                            <button class="seg-btn" data-val="120" onclick="updateSetting('sleep_timeout_sec', 120)">2m</button>
+                            <button class="seg-btn" data-val="300" onclick="updateSetting('sleep_timeout_sec', 300)">5m</button>
+                            <button class="seg-btn" data-val="600" onclick="updateSetting('sleep_timeout_sec', 600)">10m</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Klok in slaapstand</span>
+                        <div class="seg-group" id="seg-clock">
+                            <button class="seg-btn" data-val="true" onclick="updateSetting('sleep_show_clock', true)">Aan</button>
+                            <button class="seg-btn" data-val="false" onclick="updateSetting('sleep_show_clock', false)">Zwart</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Nacht Safe-Red</span>
+                        <div class="seg-group" id="seg-night">
+                            <button class="seg-btn" data-val="off" onclick="updateSetting('night_dim_mode', 'off')">Uit</button>
+                            <button class="seg-btn" data-val="auto" onclick="updateSetting('night_dim_mode', 'auto')">Auto</button>
+                            <button class="seg-btn" data-val="on" onclick="updateSetting('night_dim_mode', 'on')">Aan</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Nacht uren</span>
+                        <div class="seg-group" id="seg-night-hrs">
+                            <button class="seg-btn" data-val="20-8" onclick="setNightHours(20, 8)">20-08</button>
+                            <button class="seg-btn" data-val="21-7" onclick="setNightHours(21, 7)">21-07</button>
+                            <button class="seg-btn" data-val="22-6" onclick="setNightHours(22, 6)">22-06</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Helderheid</span>
+                        <div class="seg-group" id="seg-bright">
+                            <button class="seg-btn" data-val="100" onclick="updateSetting('brightness_pct', 100)">100%</button>
+                            <button class="seg-btn" data-val="75" onclick="updateSetting('brightness_pct', 75)">75%</button>
+                            <button class="seg-btn" data-val="50" onclick="updateSetting('brightness_pct', 50)">50%</button>
+                            <button class="seg-btn" data-val="30" onclick="updateSetting('brightness_pct', 30)">30%</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-card">
+                    <div class="set-group-title">📹 Camera &amp; Stream Weergave</div>
+                    <div class="set-row">
+                        <span>Stream Draaien</span>
+                        <div class="seg-group" id="seg-rot">
+                            <button class="seg-btn" data-val="0" onclick="updateSetting('cam_rotation', 0)">0°</button>
+                            <button class="seg-btn" data-val="90" onclick="updateSetting('cam_rotation', 90)">90°</button>
+                            <button class="seg-btn" data-val="180" onclick="updateSetting('cam_rotation', 180)">180°</button>
+                            <button class="seg-btn" data-val="270" onclick="updateSetting('cam_rotation', 270)">270°</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Beeldvulling</span>
+                        <div class="seg-group" id="seg-fit">
+                            <button class="seg-btn" data-val="cover" onclick="updateSetting('cam_fit', 'cover')">Vul Scherm</button>
+                            <button class="seg-btn" data-val="contain" onclick="updateSetting('cam_fit', 'contain')">Passend</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Stream Kwaliteit</span>
+                        <div class="seg-group" id="seg-qual">
+                            <button class="seg-btn" data-val="low" onclick="updateSetting('livekit_quality', 'low')">Laag</button>
+                            <button class="seg-btn" data-val="medium" onclick="updateSetting('livekit_quality', 'medium')">Normaal</button>
+                            <button class="seg-btn" data-val="high" onclick="updateSetting('livekit_quality', 'high')">Hoog</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Auto-verbind Video</span>
+                        <div class="seg-group" id="seg-lkauto">
+                            <button class="seg-btn" data-val="true" onclick="updateSetting('livekit_auto_connect', true)">Aan</button>
+                            <button class="seg-btn" data-val="false" onclick="updateSetting('livekit_auto_connect', false)">Uit</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Actieve Lens</span>
+                        <button class="cam-switch-lg" onclick="switchNextCamera()">📷 Wissel Camera ↻</button>
+                    </div>
+                </div>
+
+                <div class="settings-card">
+                    <div class="set-group-title">🎛️ Boosters, Onderhoud &amp; Alarm</div>
+                    <div class="set-row">
+                        <span>FAE Boost duur</span>
+                        <div class="seg-group" id="seg-fae">
+                            <button class="seg-btn" data-val="60" onclick="updateSetting('fae_boost_sec', 60)">1m</button>
+                            <button class="seg-btn" data-val="180" onclick="updateSetting('fae_boost_sec', 180)">3m</button>
+                            <button class="seg-btn" data-val="300" onclick="updateSetting('fae_boost_sec', 300)">5m</button>
+                            <button class="seg-btn" data-val="600" onclick="updateSetting('fae_boost_sec', 600)">10m</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Mist Burst duur</span>
+                        <div class="seg-group" id="seg-mist">
+                            <button class="seg-btn" data-val="30" onclick="updateSetting('mist_boost_sec', 30)">30s</button>
+                            <button class="seg-btn" data-val="60" onclick="updateSetting('mist_boost_sec', 60)">60s</button>
+                            <button class="seg-btn" data-val="90" onclick="updateSetting('mist_boost_sec', 90)">90s</button>
+                            <button class="seg-btn" data-val="120" onclick="updateSetting('mist_boost_sec', 120)">2m</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Onderhoud pauze</span>
+                        <div class="seg-group" id="seg-maint">
+                            <button class="seg-btn" data-val="10" onclick="updateSetting('maintenance_minutes', 10)">10m</button>
+                            <button class="seg-btn" data-val="15" onclick="updateSetting('maintenance_minutes', 15)">15m</button>
+                            <button class="seg-btn" data-val="30" onclick="updateSetting('maintenance_minutes', 30)">30m</button>
+                            <button class="seg-btn" data-val="45" onclick="updateSetting('maintenance_minutes', 45)">45m</button>
+                        </div>
+                    </div>
+                    <div class="set-row">
+                        <span>Audio Alarm</span>
+                        <div class="seg-group" id="seg-sound">
+                            <button class="seg-btn" data-val="false" onclick="updateSetting('alert_sound_enabled', false)">Uit</button>
+                            <button class="seg-btn" data-val="true" onclick="updateSetting('alert_sound_enabled', true)">Aan</button>
+                            <button class="seg-btn" onclick="playAlertBeep()">🔔 Test</button>
+                        </div>
+                    </div>
+                    <div class="set-summary" id="set-pi-summary">Pi Doel: --°C • --% RV • Fysieke scan: --</div>
+                </div>
+
+                <div class="settings-card">
+                    <div class="set-group-title">🔐 Beveiliging &amp; Systeem</div>
+                    <div class="auth-inputs-row" style="flex-direction:column; align-items:stretch;">
+                        <input type="password" id="auth-cur-pw" class="auth-input" placeholder="Huidig wachtwoord / koppelcode" autocomplete="current-password" />
+                        <input type="password" id="auth-new-pw" class="auth-input" placeholder="Nieuw wachtwoord (min. 6)" autocomplete="new-password" />
+                        <div style="display:flex; gap:5px;">
+                            <button type="button" class="auth-save-btn" style="flex:1;" onclick="changeCleanroomPassword()">Opslaan</button>
+                            <button type="button" class="auth-logout-btn" onclick="logoutCleanroom()">Uitloggen</button>
+                        </div>
+                    </div>
+                    <div class="auth-msg" id="auth-msg"></div>
+                    <div class="set-summary" id="set-sys-summary">LiveKit: -- • Opslag: --</div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Fullscreen Live Camera Modal (Rotate + Fill/Contain + Zoom + Tap-to-Focus + Big Camera Switch) -->
+    <div id="cam-fullscreen-modal">
+        <div class="fs-cam-bar">
+            <button class="cam-switch-lg" id="fs-switch-btn" onclick="switchNextCamera()">📷 <span id="fs-switch-lbl">Wissel Camera</span> ↻</button>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                <button class="cam-mini-btn" id="fs-room-btn" style="display:none;" onclick="switchNextRoom()">📹</button>
+                <button class="cam-mini-btn" id="fs-rot-btn" onclick="rotateCameraStream()">⟳ <span id="fs-rot-lbl">0°</span></button>
+                <button class="cam-mini-btn" id="fs-fit-btn" onclick="toggleCamFit()">⛶ <span id="fs-fit-lbl">Vul</span></button>
+                <div class="cam-lens-group" id="fs-zoom-group">
+                    <button class="cam-lens-pill active" data-z="1" onclick="setFsZoom(1, this)">1x</button>
+                    <button class="cam-lens-pill" data-z="1.5" onclick="setFsZoom(1.5, this)">1.5x</button>
+                    <button class="cam-lens-pill" data-z="2" onclick="setFsZoom(2, this)">2x</button>
+                    <button class="cam-lens-pill" data-z="3" onclick="setFsZoom(3, this)">3x</button>
+                </div>
+                <button class="cam-mini-btn" id="fs-torch-btn" onclick="toggleCamTorch()">🔦</button>
+                <button class="cam-mini-btn" onclick="triggerCamSnapshot()">📸</button>
+                <button class="cam-mini-btn" onclick="reconnectLiveKit(true)">🔄</button>
+                <button class="fs-close-btn" onclick="closeCamFullscreen()">✕ Sluiten</button>
+            </div>
+        </div>
+        <div class="fs-video-stage" id="fs-video-stage" onclick="handleFsStageTap(event)">
+            <div id="lk-fs-wrap" class="lk-video-wrap"></div>
+            <img id="kweekcam-fs-feed" class="cam-img" src="/camera/snapshot" alt="Fullscreen Feed" />
+            <div id="fs-focus-ring" class="fs-focus-ring" style="display:none;"></div>
+            <div class="fs-focus-hint">Tik op beeld = Focus</div>
+        </div>
+    </div>
+
+    <!-- AMOLED Burn-in Safe Night Sleep Mode -->
+    <div id="amoled-sleep" onclick="wakeFromSleep(event)">
+        <div class="sleep-clock-wrap" id="sleep-clock-wrap">
+            <div class="sleep-clock" id="sleep-time">--:--</div>
+            <div class="sleep-sub" id="sleep-climate">--.-°C  •  --% RV</div>
+            <div class="sleep-tip">Tik ergens om te ontwaken</div>
+        </div>
+    </div>
+
+    <script src="/static/livekit-client.umd.min.js"></script>
+    <script src="/static/cleanroom.js?v=8"></script>
+</body>
+</html>

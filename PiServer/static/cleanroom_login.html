@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MycoLab Cleanroom • Aanmelden</title>
+    <link rel="stylesheet" href="/static/cleanroom.css?v=8">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 12px;
+            background: radial-gradient(circle at top, #131c2b 0%, #070a0f 70%);
+        }
+        .login-card {
+            width: 100%;
+            max-width: 400px;
+            background: rgba(21, 26, 34, 0.96);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 18px 20px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+        }
+        .login-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .login-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: rgba(88, 166, 255, 0.14);
+            border: 1px solid rgba(88, 166, 255, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+        .login-title {
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: -0.2px;
+        }
+        .login-sub {
+            font-size: 11px;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+        .pw-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .pw-input {
+            width: 100%;
+            background: #0d1117;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            color: #fff;
+            font-size: 14px;
+            padding: 10px 40px 10px 12px;
+            outline: none;
+            -webkit-user-select: text !important;
+            user-select: text !important;
+        }
+        .pw-input:focus {
+            border-color: var(--blue);
+            box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.18);
+        }
+        .pw-eye {
+            position: absolute;
+            right: 8px;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 15px;
+            cursor: pointer;
+            padding: 4px 6px;
+        }
+        .remember-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11.5px;
+            color: var(--text-secondary);
+            cursor: pointer;
+        }
+        .remember-row input {
+            width: 15px;
+            height: 15px;
+            accent-color: var(--blue);
+        }
+        .login-btn {
+            width: 100%;
+            background: linear-gradient(135deg, #2563eb, #3b82f6);
+            color: #fff;
+            border: none;
+            border-radius: 9px;
+            padding: 10px 14px;
+            font-size: 13px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .login-btn:disabled {
+            opacity: 0.55;
+        }
+        .login-err {
+            font-size: 11.5px;
+            color: #ff8e88;
+            background: rgba(248, 81, 73, 0.14);
+            border: 1px solid rgba(248, 81, 73, 0.45);
+            border-radius: 7px;
+            padding: 7px 10px;
+            display: none;
+        }
+        .nfc-box {
+            margin-top: 2px;
+            background: rgba(56, 189, 248, 0.08);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            border-radius: 10px;
+            padding: 9px 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        .nfc-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            color: #cbd5e1;
+            line-height: 1.35;
+        }
+        .nfc-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #38bdf8;
+            box-shadow: 0 0 8px #38bdf8;
+            flex-shrink: 0;
+        }
+        .nfc-meta {
+            font-size: 10px;
+            color: #94a3b8;
+            padding-left: 16px;
+        }
+        .nfc-scan-btn {
+            display: none;
+            width: 100%;
+            background: rgba(56, 189, 248, 0.18);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: #e0f2fe;
+            border-radius: 8px;
+            padding: 7px 10px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .nfc-ok {
+            font-size: 12px;
+            font-weight: 700;
+            color: #3fb950;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <form class="login-card" id="login-form" onsubmit="submitLogin(event)">
+        <div class="login-head">
+            <div class="login-icon">🔐</div>
+            <div>
+                <div class="login-title">MycoLab Cleanroom</div>
+                <div class="login-sub">Scan je NFC Lab Pas of voer de koppelcode in</div>
+            </div>
+        </div>
+
+        <div class="pw-wrap">
+            <input id="pw-input" class="pw-input" type="password" autocomplete="current-password" placeholder="Koppelcode of wachtwoord..." autofocus required />
+            <button type="button" class="pw-eye" onclick="togglePw()" title="Toon/verberg">👁️</button>
+        </div>
+
+        <label class="remember-row">
+            <input type="checkbox" id="remember-chk" checked />
+            <span>Blijf ingelogd op dit apparaat (aanbevolen voor WallPanel)</span>
+        </label>
+
+        <div id="login-err" class="login-err"></div>
+
+        <button type="submit" id="login-btn" class="login-btn">Ontgrendel Cleanroom</button>
+
+        <div class="nfc-box">
+            <div class="nfc-row">
+                <div class="nfc-dot" id="nfc-dot"></div>
+                <div id="nfc-hint">Houd je geprogrammeerde NFC Lab Pas tegen de achterkant van dit Android-scherm (of tik op Ontgrendel in de iPhone-app).</div>
+            </div>
+            <div id="nfc-meta" class="nfc-meta">Pi NFC status laden...</div>
+            <button type="button" id="web-nfc-btn" class="nfc-scan-btn" onclick="startWebNfcLogin()">🪪 Scan NFC Pas (Web NFC)</button>
+            <div id="nfc-ok" class="nfc-ok"></div>
+        </div>
+    </form>
+
+    <script>
+        var nfcClaimBusy = false;
+        var nfcPollTimer = null;
+
+        var NDEF_URI_PREFIXES = [
+            "",
+            "http://www.",
+            "https://www.",
+            "http://",
+            "https://",
+            "tel:",
+            "mailto:",
+            "ftp://anonymous:anonymous@",
+            "ftp://ftp.",
+            "ftps://",
+            "sftp://",
+            "smb://",
+            "nfs://",
+            "ftp://",
+            "dav://",
+            "news:",
+            "telnet://",
+            "imap:",
+            "rtsp://",
+            "urn:",
+            "pop:",
+            "sip:",
+            "sips:",
+            "tftp:",
+            "btspp://",
+            "btl2cap://",
+            "btgoep://",
+            "tcpobex://",
+            "irdaobex://",
+            "file://",
+            "urn:epc:id:",
+            "urn:epc:tag:",
+            "urn:epc:pat:",
+            "urn:epc:raw:",
+            "urn:epc:",
+            "urn:nfc:"
+        ];
+
+        function decodeNdefRecord(rec) {
+            if (!rec || !rec.data) return "";
+            var bytes = new Uint8Array(rec.data.buffer, rec.data.byteOffset || 0, rec.data.byteLength || rec.data.length);
+            if (!bytes.length) return "";
+            var decoder = new TextDecoder("utf-8");
+
+            if (rec.recordType === "url") {
+                var code = bytes[0];
+                if (code < NDEF_URI_PREFIXES.length) {
+                    return NDEF_URI_PREFIXES[code] + decoder.decode(bytes.subarray(1));
+                }
+                return decoder.decode(bytes);
+            }
+
+            if (rec.recordType === "text") {
+                var statusByte = bytes[0];
+                var isUtf16 = (statusByte & 0x80) !== 0;
+                var langLen = statusByte & 0x3f;
+                var textBytes = bytes.subarray(1 + langLen);
+                try {
+                    return new TextDecoder(isUtf16 ? "utf-16" : "utf-8").decode(textBytes);
+                } catch (e) {
+                    return decoder.decode(textBytes);
+                }
+            }
+
+            return decoder.decode(bytes);
+        }
+
+        function togglePw() {
+            var inp = document.getElementById('pw-input');
+            inp.type = inp.type === 'password' ? 'text' : 'password';
+        }
+
+        function getNextParam() {
+            var q = window.location.search || '';
+            var m = q.match(/[?&]next=([^&]+)/);
+            return m ? decodeURIComponent(m[1]) : '/';
+        }
+
+        function submitLogin(e) {
+            e.preventDefault();
+            var pw = document.getElementById('pw-input').value;
+            var rem = document.getElementById('remember-chk').checked;
+            var errEl = document.getElementById('login-err');
+            var btn = document.getElementById('login-btn');
+            errEl.style.display = 'none';
+            btn.disabled = true;
+            btn.innerText = 'Controleren...';
+
+            fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: pw, remember: rem, next: getNextParam() })
+            })
+            .then(function(r) { return r.json().then(function(d) { return { status: r.status, data: d }; }); })
+            .then(function(res) {
+                btn.disabled = false;
+                btn.innerText = 'Ontgrendel Cleanroom';
+                if (res.status === 200 && res.data && res.data.success) {
+                    window.location.replace(res.data.next || '/');
+                } else {
+                    errEl.innerText = (res.data && res.data.error) ? res.data.error : 'Inloggen mislukt';
+                    errEl.style.display = 'block';
+                    document.getElementById('pw-input').select();
+                }
+            })
+            .catch(function() {
+                btn.disabled = false;
+                btn.innerText = 'Ontgrendel Cleanroom';
+                errEl.innerText = 'Geen verbinding met Raspberry Pi Hub';
+                errEl.style.display = 'block';
+            });
+        }
+
+        function refreshNfcStatus() {
+            var metaEl = document.getElementById('nfc-meta');
+            var dotEl = document.getElementById('nfc-dot');
+            if (!metaEl) return;
+            fetch('/api/auth/nfc_status')
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d && d.success) {
+                    var cnt = Number(d.badge_count || 0);
+                    var ip = d.lan_ip || window.location.hostname;
+                    if (cnt > 0) {
+                        metaEl.innerText = '✅ ' + cnt + ' NFC pas' + (cnt === 1 ? '' : 'sen') + ' actief op Pi (' + ip + ')';
+                        if (dotEl) dotEl.style.background = '#3fb950';
+                    } else {
+                        metaEl.innerText = '⚠️ Nog 0 passen op Pi (' + ip + ') — registreer een pas in MycoLab iOS -> NFC Studio.';
+                        if (dotEl) dotEl.style.background = '#d29922';
+                    }
+                }
+            })
+            .catch(function() {
+                metaEl.innerText = 'Pi NFC listener actief...';
+            });
+        }
+
+        function pollNfcUnlock() {
+            if (nfcClaimBusy) return;
+            fetch('/api/auth/nfc_poll')
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d && d.pending && d.claim_id && !nfcClaimBusy) {
+                    nfcClaimBusy = true;
+                    var okEl = document.getElementById('nfc-ok');
+                    okEl.innerText = '✅ NFC Pas herkend (' + (d.operator_name || 'Operator') + ') — Scherm openen...';
+                    okEl.style.display = 'block';
+                    fetch('/api/auth/nfc_claim', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ claim_id: d.claim_id })
+                    })
+                    .then(function(r2) { return r2.json(); })
+                    .then(function(res) {
+                        if (res && res.success) {
+                            window.location.replace(getNextParam() || '/');
+                        } else {
+                            nfcClaimBusy = false;
+                        }
+                    })
+                    .catch(function() { nfcClaimBusy = false; });
+                }
+            })
+            .catch(function() {});
+        }
+
+        function startWebNfcLogin() {
+            var errEl = document.getElementById('login-err');
+            var okEl = document.getElementById('nfc-ok');
+            var btn = document.getElementById('web-nfc-btn');
+            if (!('NDEFReader' in window)) {
+                errEl.innerText = 'Web NFC niet beschikbaar in deze browser. Houd een geprogrammeerde URL-tag tegen de achterkant van Android.';
+                errEl.style.display = 'block';
+                return;
+            }
+            try {
+                var reader = new window.NDEFReader();
+                btn.innerText = '📡 Houd NFC Pas nu tegen achterkant...';
+                reader.scan().then(function() {
+                    reader.onreading = function(event) {
+                        var raw = '';
+                        if (event && event.message && event.message.records) {
+                            for (var i = 0; i < event.message.records.length; i++) {
+                                var rec = event.message.records[i];
+                                try {
+                                    var dec = decodeNdefRecord(rec);
+                                    if (dec && (dec.indexOf('nfc/tap') !== -1 || dec.indexOf('mycolab://') !== -1)) {
+                                        raw = dec;
+                                        break;
+                                    }
+                                    if (!raw && dec) raw = dec;
+                                } catch (e) {}
+                            }
+                        }
+                        if (!raw) return;
+                        fetch('/api/auth/nfc_web_tap', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ raw: raw })
+                        })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            if (d && d.success) {
+                                okEl.innerText = '✅ Pas herkend (' + (d.scan && d.scan.operator_name ? d.scan.operator_name : 'Operator') + ')!';
+                                okEl.style.display = 'block';
+                                window.location.replace(getNextParam() || '/');
+                            } else {
+                                errEl.innerText = (d && d.error) ? d.error : 'NFC pas niet herkend.';
+                                errEl.style.display = 'block';
+                            }
+                        });
+                    };
+                }).catch(function(err) {
+                    errEl.innerText = 'NFC scan fout: ' + (err && err.message ? err.message : 'mislukt');
+                    errEl.style.display = 'block';
+                });
+            } catch (e) {}
+        }
+
+        window.addEventListener('DOMContentLoaded', function() {
+            if ('NDEFReader' in window && window.isSecureContext) {
+                var wBtn = document.getElementById('web-nfc-btn');
+                if (wBtn) wBtn.style.display = 'block';
+            }
+            var h = window.location.hash || '';
+            var m = h.match(/code=([^&]+)/);
+            if (m && m[1]) {
+                var code = decodeURIComponent(m[1]).trim();
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                } else {
+                    window.location.hash = '';
+                }
+                if (code) {
+                    document.getElementById('pw-input').value = code;
+                    document.getElementById('remember-chk').checked = true;
+                    submitLogin({ preventDefault: function() {} });
+                }
+            }
+            refreshNfcStatus();
+            nfcPollTimer = setInterval(pollNfcUnlock, 1500);
+        });
+    </script>
+</body>
+</html>
