@@ -4,7 +4,31 @@ All official releases and updates for **MycoLabs Smart Mycology OS** documented 
 
 ---
 
-## [v1.0.0-beta] — Official Public Beta Release *(Current Release)*
+## [v1.1.0] — Rule-Engine Edition, WallPanel Kiosk, NFC Studio & Mesh AI Foundation *(Current Release)*
+
+> **Automation Architecture Note:** Climate and relay automation in **v1.1.0** operates on the **Deterministic Rule Engine (Phase 1 Co-Pilot)** — target setpoints, hysteresis, mist-settling lockouts, pre/post-FAE safety interlocks, and day/night schedules keep physical hardware safe 24/7. The **Custom Distributed Mesh LLM** (Raspberry Pi mainframe coordinating pooled Apple Silicon / device compute, with Phase 2 autonomous control) is on the roadmap for the next major phase.
+
+### 1. ⚙️ Deterministic Rule Engine & Safety Interlocks (Phase 1 Co-Pilot)
+- **24/7 Rule-Driven Climate Control**: Reliable target-based control with hysteresis, mist-settling lockouts, sequential FAE exhaust recovery, and day/night climate schedules across iOS, Widgets, and the Raspberry Pi bridge (`PiServer/bridge.py`).
+- **Mesh AI Foundation & Per-Device Compute Toggle (Beta UI)**: Added `MycoMeshAIComputeCoordinator` and `MycoMeshClusterHUDView` laying the groundwork for Raspberry Pi + Apple Silicon distributed compute with a per-device toggle to opt phones/devices out of compute tasks to preserve battery.
+
+### 2. 🖥️ Galaxy S6 / WallPanel Pro Cleanroom Kiosk & Auth (`PiServer/`)
+- **4-Page Swipeable AMOLED Cleanroom Cockpit**: Dedicated low-power landscape/cleanroom UI (`PiServer/kiosk_cockpit.py` + `PiServer/static/`) with live telemetry, schedule/boost countdowns, LiveKit grow cam view, and deep AMOLED sleep mode.
+- **Session & NFC Authentication**: PBKDF2-HMAC-SHA256 login, rate-limiting, HttpOnly cookies, and NFC badge tap access (`PiServer/kiosk_auth.py`).
+
+### 3. 🏷️ NFC Badges & Studio ("NFC Tools"-Style)
+- **Read, Write & Program Cleanroom Tags**: `MycoNFCManager` and `MycoLabNFCBadgeViews` support reading/writing NDEF tags, Wi-Fi provisioning records, Pi tap URIs, and quick lab-badge HUD actions.
+
+### 4. ☁️ iCloud & Cross-Device Snapshot Backup Manager
+- **1-Click Snapshot & Restore**: Added `MycoCloudBackupManagerView` (`MycoCloudBackupManagerSheet`) and snapshot management in `MycoStore` to create, inspect, restore, or merge backups across iPhone, iPad, and Mac.
+
+### 5. 🎨 UI Polish, Batch Shelf Locations & Web Workstation (`web/` & `docs/`)
+- **Cleaner Lab & Dashboard Views**: Streamlined `ModernDashboardView`, `ModernToolsAndPresetsTabView`, `ClassicLabViews`, `MycoSettingsSubmenuViews`, `TuyaSmartLabHubViews`, and `MycoLabWidget`, plus `shelfLocation` support on batches and expanded NL/EN localization.
+- **BiomeCore Labs Portal & Web Workstation**: Updated `web/` and `docs/` with the BiomeCore Labs overview (`index.html`) and interactive MacBook workstation simulator (`app.html`).
+
+---
+
+## [v1.0.0-beta] — Official Public Beta Release
 ### 🍄 Welcome to MycoLabs: The Sovereign Smart Mycology Studio
 
 #### 1. 🌐 Fully Interactive Web App Simulator

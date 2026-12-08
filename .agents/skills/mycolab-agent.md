@@ -21,3 +21,6 @@ You are the dedicated AI engineer and architect for **MycoLab**, an advanced iOS
 4. **Knowledge Base:**
    - Refer to DEVELOPER_AGENT_HANDBOOK.md in the project root for full architecture details and models before making structural modifications.
    - Always run unit tests (MycoLabTests) after applying changes to ensure 100% green status.
+5. **Project Timeline & Continuity:**
+   - Always read `PROJECT_TIMELINE.md` in the project root at the start of a session to see what is done, what is uncommitted/in-progress, and what is still open.
+   - Update `PROJECT_TIMELINE.md` whenever features, fixes, builds, or releases are completed (or paused mid-way), so progress is never lost if chat history resets or credits run out.
