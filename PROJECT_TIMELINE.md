@@ -54,8 +54,8 @@ Dit bestand houdt doorlopend bij **wat er is gedaan**, **wat er lokaal klaarstaa
 
 - [x] **Raspberry Pi Live Bijgewerkt (`192.168.50.115:8088`)**:
   - `PiServer/bridge.py` en `PiServer/mesh_coordinator.py` uitgerold op `Pi-Lab` (`mycolab-hub.service` actief, `/api/mesh/nodes` & `/api/mesh/context` live online; backup op `/mnt/pi-storage/backups/bridge.py.pre_mesh_20261209`).
-- [ ] **iPhones Bijwerken & Live Testen**:
-  - De nieuwe `MycoLab` app installeren op de Persoonlijke iPhone (`iPhone 12 Pro`) en Camera-iPhone (`iPhone 12 Pro Max`).
+- [x] **Echte Hardware Live & Verbonden (Pi + 2× iPhone)**:
+  - `MycoLab` geïnstalleerd en gestart op zowel `Persoonlijke iPhone` (`192.168.50.204`, iOS 18.5) als `Kweekruimte Camera iPhone` (`192.168.50.14`, iOS 18.6.2). Live Mesh cluster actief (`3 online nodes`, `10 CPU cores`, `16 NPU cores`, `6.6 GB RAM`), eerste echte Edge Co-Pilot analyse gepost door Camera-iPhone naar Pi.
 - [ ] **Optioneel: `.mlpackage` & `mlx-lm` LoRA Draaien op M1 Pro Mac**:
   - Installeer eenmalig `coremltools scikit-learn numpy` op de Mac, draai `MeshAITraining/build_dataset.py --pi-host <PI-IP>` + `train_and_export.py` en importeer `MycoMeshCoPilot.mlpackage` op de Camera-iPhone.
 - [x] **Commit & Push Stap 2 naar `origin/main`** (`00584a5` & `0df0568`).
