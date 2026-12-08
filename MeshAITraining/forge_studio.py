@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-MycoAI Forge Studio — Visuele Web Werkbank (Zero-Dependency)
-=============================================================
+MycoAI Forge Studio — Visuele Web Werkbank v2 (Zero-Dependency)
+================================================================
 Start een lokale dark-mode web app op http://127.0.0.1:8765 waarmee je
-zonder Terminal-commando's micro-taken kunt uitdelen aan gratis AI's
-(Gemini, ChatGPT, Claude, Grok) of je lokale Ollama (`qwen3.5:4b`),
-resultaten kunt controleren op App Store Guideline 1.4.3, en met 1 klik
-je eigen MycoMesh AI-dataset & model kunt trainen.
+zonder Terminal-commando's:
+- Taken in je eigen backlog kunt toevoegen, aanpassen, afvinken of verwijderen
+- Taal, stijl, batchgrootte en system-prompt naar jouw wens kunt instellen
+- Taken uitdeelt aan gratis AI's (Gemini, ChatGPT, Claude, Grok) of Ollama
+- Datasetregels en code-bouwstenen kunt doorzoeken, opschonen en trainen
 """
 
 import argparse
@@ -27,26 +28,6 @@ if BASE_DIR not in sys.path:
 import ai_task_forge as forge  # noqa: E402
 
 STUDIO_LOCK = threading.Lock()
-
-
-def _read_recent_samples(limit: int = 8) -> List[Dict[str, Any]]:
-    samples: List[Dict[str, Any]] = []
-    for path, bucket in [(forge.CORPUS_FILE, "forge"), (forge.TRAIN_FILE, "train"), (forge.EVAL_FILE, "eval")]:
-        if not os.path.exists(path):
-            continue
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                lines = [ln.strip() for ln in f if ln.strip()]
-            for ln in reversed(lines[-limit:]):
-                obj = json.loads(ln)
-                msgs = obj.get("messages") or []
-                u = next((m.get("content", "") for m in msgs if m.get("role") == "user"), "")
-                a = next((m.get("content", "") for m in msgs if m.get("role") == "assistant"), "")
-                if u and a:
-                    samples.append({"bucket": bucket, "user": u, "assistant": a})
-        except Exception:
-            pass
-    return samples[:limit]
 
 
 def _run_training_pipeline(pi_host: str, use_ollama_teacher: bool) -> Dict[str, Any]:
@@ -113,11 +94,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
       color: var(--text);
       min-height: 100vh;
     }
-    .wrap { max-width: 1280px; margin: 0 auto; padding: 20px; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 20px; }
     .topbar {
       display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
       background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.2px; display: flex; align-items: center; gap: 10px; }
     .brand p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
@@ -130,49 +111,72 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
     .dot.ok { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
     .dot.warn { background: var(--amber); }
-    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
-    }
-    .card h2 { margin: 0 0 12px; font-size: 15px; color: #fff; display: flex; justify-content: space-between; align-items: center; }
-    .prog-wrap { background: #070d14; border-radius: 999px; height: 9px; overflow: hidden; margin-bottom: 14px; border: 1px solid var(--border); }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+    .stat .val { font-size: 22px; font-weight: 800; color: #fff; }
+    .stat .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .grid { display: grid; grid-template-columns: 390px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    .prog-wrap { background: #070d14; border-radius: 999px; height: 9px; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--border); }
     .prog-bar { height: 100%; background: linear-gradient(90deg, var(--emerald), var(--cyan)); width: 0%; transition: width .3s ease; }
-    .task-list { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow-y: auto; padding-right: 4px; }
-    .task-item {
-      text-align: left; width: 100%; background: var(--card-2); border: 1px solid var(--border);
-      color: var(--text); padding: 10px 12px; border-radius: 12px; cursor: pointer; transition: all .15s;
+
+    .task-controls { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+    .task-list { display: flex; flex-direction: column; gap: 8px; max-height: 540px; overflow-y: auto; padding-right: 4px; }
+    .task-card {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+      transition: all .15s; cursor: pointer;
     }
-    .task-item:hover { border-color: rgba(34,211,238,0.45); transform: translateY(-1px); }
-    .task-item.active { border-color: var(--cyan); background: rgba(34,211,238,0.12); }
-    .task-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-    .task-title { font-size: 13px; font-weight: 600; line-height: 1.35; }
+    .task-card:hover { border-color: rgba(34,211,238,0.45); }
+    .task-card.active { border-color: var(--cyan); background: rgba(34,211,238,0.12); }
+    .task-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 4px; gap: 6px; }
+    .task-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text); }
+    .task-actions { display: flex; gap: 4px; align-items: center; }
+    .icon-btn {
+      background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 7px; padding: 2px 7px; font-size: 11px; cursor: pointer; font-weight: 600;
+    }
+    .icon-btn:hover { color: #fff; border-color: var(--cyan); }
+    .icon-btn.del:hover { color: #fecdd3; border-color: var(--red); background: rgba(244,63,94,0.18); }
+
     .pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); text-transform: uppercase; font-weight: 700; }
     .pill.done { background: rgba(16,185,129,0.2); color: #6ee7b7; }
     .pill.eval { background: rgba(167,139,250,0.2); color: #c4b5fd; }
     .pill.code { background: rgba(245,158,11,0.2); color: #fcd34d; }
+
     .ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .ai-btn {
       padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card-2);
       color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .ai-btn.active { border-color: var(--emerald); background: rgba(16,185,129,0.16); color: #6ee7b7; }
+
     textarea, input[type="text"], select {
       width: 100%; background: #070d14; color: var(--text); border: 1px solid var(--border);
-      border-radius: 12px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
       line-height: 1.5; outline: none;
     }
+    input[type="text"], select { font-family: inherit; }
     textarea:focus, input:focus, select:focus { border-color: var(--cyan); }
-    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
     .btn {
-      border: none; border-radius: 10px; padding: 10px 15px; font-size: 13px; font-weight: 700;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 7px; text-decoration: none;
+      border: none; border-radius: 10px; padding: 9px 14px; font-size: 13px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
     }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
     .btn-primary { background: linear-gradient(135deg, var(--emerald), #059669); color: #04130d; }
     .btn-cyan { background: linear-gradient(135deg, var(--cyan), #0284c7); color: #05131c; }
     .btn-amber { background: linear-gradient(135deg, var(--amber), #d97706); color: #190e02; }
+    .btn-danger { background: rgba(244,63,94,0.18); color: #fecdd3; border: 1px solid rgba(244,63,94,0.4); }
     .btn-ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
     .status-box {
       margin-top: 10px; padding: 11px 13px; border-radius: 10px; font-size: 13px; display: none;
       border: 1px solid var(--border); background: var(--card-2);
@@ -180,24 +184,44 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .status-box.show { display: block; }
     .status-box.ok { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.12); color: #a7f3d0; }
     .status-box.err { border-color: rgba(244,63,94,0.5); background: rgba(244,63,94,0.12); color: #fecdd3; }
-    .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
-    @media (max-width: 720px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
-    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
-    .stat .val { font-size: 22px; font-weight: 800; color: #fff; }
-    .stat .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
     .stack { display: flex; flex-direction: column; gap: 16px; }
     .sample-item { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 12px; }
-    .sample-item strong { color: var(--cyan); }
+    .sample-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
     .custom-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-    pre.log { background: #070d14; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 11px; color: #cbd5e1; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0; }
+    pre.log { background: #070d14; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 11px; color: #cbd5e1; max-height: 240px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0; }
+
+    .cfg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+    @media (max-width: 720px) { .cfg-grid { grid-template-columns: 1fr; } }
+    .field-lbl { font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px; font-weight: 600; }
+
+    .tab-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+    .tab-btn {
+      padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--card-2);
+      color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(34,211,238,0.16); border-color: var(--cyan); color: #fff; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 7, 12, 0.78); backdrop-filter: blur(5px);
+      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 99;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 560px; background: var(--card); border: 1px solid rgba(34,211,238,0.35);
+      border-radius: 16px; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 16px; }
+    .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="topbar">
       <div class="brand">
-        <h1>🍄 MycoAI Forge Studio <span style="font-size:12px;font-weight:600;color:var(--emerald);background:rgba(16,185,129,0.15);padding:3px 9px;border-radius:999px;">100% Lokaal & Compliant</span></h1>
-        <p>Voer hapklare deeltaken aan gratis AI's (Gemini, ChatGPT, Claude, Grok) of je lokale Ollama en bouw je eigen MycoLab AI.</p>
+        <h1>🍄 MycoAI Forge Studio <span style="font-size:11px;font-weight:700;color:var(--emerald);background:rgba(16,185,129,0.15);padding:3px 9px;border-radius:999px;">v2 • Volledig Aanpasbaar</span></h1>
+        <p>Beheer je eigen takenlijst, pas taal & stijl aan, en bouw met gratis AI's of Ollama je eigen MycoLab AI.</p>
       </div>
       <div class="badges">
         <span class="badge"><span id="dot-pi" class="dot"></span><span id="lbl-pi">Pi: controleren...</span></span>
@@ -215,42 +239,107 @@ HTML_PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="grid">
+      <!-- LINKERKOLOM: BEWERKBARE TAKENLIJST -->
       <div class="card">
-        <h2><span>Micro-Taken Backlog</span><span id="lbl-progress" style="font-size:12px;color:var(--cyan);">0/0</span></h2>
+        <h2>
+          <span>Jouw Takenlijst</span>
+          <span style="display:flex;gap:6px;align-items:center;">
+            <span id="lbl-progress" style="font-size:12px;color:var(--cyan);">0/0</span>
+            <button class="btn btn-primary btn-sm" onclick="openTaskModal(null)">+ Nieuwe Taak</button>
+          </span>
+        </h2>
         <div class="prog-wrap"><div id="prog-bar" class="prog-bar"></div></div>
+        <div class="task-controls">
+          <input id="task-search" type="text" placeholder="Filter taken (bijv. Oesterzwam, spraak, code)..." oninput="renderTasks()" />
+          <button class="btn btn-ghost btn-sm" onclick="resetTasksToDefault()" title="Herstel standaard voorbeeldenlijst">↺</button>
+        </div>
         <div id="task-list" class="task-list"></div>
 
         <div class="custom-box">
-          <h2 style="font-size:13px;margin-bottom:8px;">✨ Vrij Onderwerp (Eigen Taak)</h2>
-          <input id="custom-topic" type="text" placeholder="Bijv. King Oyster substraat met koffiedik of Swift VPD check" style="font-family:inherit;margin-bottom:8px;" />
+          <h2 style="font-size:13px;margin-bottom:8px;">⚡ Snelle Losse Opdracht (Zonder Opslaan)</h2>
+          <input id="custom-topic" type="text" placeholder="Bijv. King Oyster substraat met koffiedik..." style="margin-bottom:8px;" />
           <div style="display:flex;gap:8px;">
-            <select id="custom-kind" style="font-family:inherit;">
+            <select id="custom-kind">
               <option value="jsonl">Training (JSONL)</option>
               <option value="eval">Toetsvragen (Eval)</option>
               <option value="code:python">Code (Python)</option>
               <option value="code:swift">Code (Swift)</option>
             </select>
-            <button class="btn btn-cyan" onclick="activateCustomTask()" style="white-space:nowrap;">Maak Prompt</button>
+            <button class="btn btn-cyan btn-sm" onclick="activateCustomTask()" style="white-space:nowrap;">Maak Prompt</button>
           </div>
         </div>
       </div>
 
+      <!-- RECHTERKOLOM: INSTELLINGEN + STAP 1 + STAP 2 + STAP 3 + VERKENNER -->
       <div class="stack">
+        <!-- INSTELLINGEN & RICHTLIJNEN -->
         <div class="card">
-          <h2><span>Stap 1 — Kies AI-Helper & Kopieer Kant-en-Klare Opdracht</span><span id="active-task-badge" style="font-size:12px;color:var(--muted);"></span></h2>
+          <h2>
+            <span>⚙️ Jouw AI-Richtlijnen & Taalvoorkeur</span>
+            <button class="btn btn-ghost btn-sm" onclick="toggleSettingsPanel()" id="btn-toggle-cfg">Toon / Wijzig</button>
+          </h2>
+          <div id="settings-summary" style="font-size:12px;color:var(--muted);">Laden...</div>
+          <div id="settings-panel" style="display:none;margin-top:12px;">
+            <div class="cfg-grid">
+              <div>
+                <label class="field-lbl">Taal van je AI</label>
+                <select id="cfg-lang">
+                  <option value="nl">Nederlands</option>
+                  <option value="en">Engels</option>
+                  <option value="both">NL + EN gemixt</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl">Antwoordstijl</label>
+                <select id="cfg-style">
+                  <option value="concise">Kort & Krachtig (Spraak / iPhone)</option>
+                  <option value="detailed">Uitgebreide Uitleg</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl">Regels per prompt</label>
+                <select id="cfg-batch">
+                  <option value="0">Standaard per AI</option>
+                  <option value="5">5 regels</option>
+                  <option value="10">10 regels</option>
+                  <option value="15">15 regels</option>
+                  <option value="20">20 regels</option>
+                  <option value="30">30 regels</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-bottom:10px;">
+              <label class="field-lbl">Basis-instructie (System Prompt) voor jouw model</label>
+              <input id="cfg-system" type="text" />
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;">
+              <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input id="cfg-143" type="checkbox" checked /> Strikt App Store Guideline 1.4.3 filter (culinair & medicinaal)
+              </label>
+              <button class="btn btn-primary btn-sm" onclick="saveConfig()">💾 Opslaan & Prompt Vernieuwen</button>
+            </div>
+            <div id="cfg-status" class="status-box"></div>
+          </div>
+        </div>
+
+        <!-- STAP 1 -->
+        <div class="card">
+          <h2><span>Stap 1 — Kies AI-Helper & Prompt (vrij aanpasbaar)</span><span id="active-task-badge" style="font-size:12px;color:var(--cyan);"></span></h2>
           <div id="ai-row" class="ai-row"></div>
-          <textarea id="prompt-box" rows="10" readonly></textarea>
+          <textarea id="prompt-box" rows="9"></textarea>
           <div class="btn-row">
             <button class="btn btn-primary" onclick="copyPrompt()">📋 1. Kopieer Prompt</button>
             <a id="open-ai-link" class="btn btn-ghost" href="https://gemini.google.com/" target="_blank" rel="noopener">🌐 Open Gekozen AI ↗</a>
             <button id="btn-ollama" class="btn btn-amber" onclick="runOllama()">⚡ Voer nu uit met Lokale Ollama</button>
+            <button class="btn btn-ghost btn-sm" onclick="refreshPrompt()">↺ Reset Prompttekst</button>
           </div>
           <div id="prompt-status" class="status-box"></div>
         </div>
 
+        <!-- STAP 2 -->
         <div class="card">
-          <h2><span>Stap 2 — Plak Antwoord & Voeg Toe aan Eigen AI</span><span style="font-size:11px;color:var(--muted);">Guideline 1.4.3 filter + deduplicatie automatisch actief</span></h2>
-          <textarea id="response-box" rows="7" placeholder="Plak hier het complete antwoord van Gemini / ChatGPT / Claude / Grok (ook markdown codeblocks worden automatisch netjes uitgepakt)..."></textarea>
+          <h2><span>Stap 2 — Plak Antwoord & Voeg Toe aan Eigen AI</span><span style="font-size:11px;color:var(--muted);">JSON check + deduplicatie automatisch actief</span></h2>
+          <textarea id="response-box" rows="6" placeholder="Plak hier het complete antwoord van Gemini / ChatGPT / Claude / Grok (ook markdown codeblocks worden automatisch netjes uitgepakt)..."></textarea>
           <div class="btn-row">
             <button class="btn btn-cyan" onclick="ingestResponse()">✅ 2. Valideer & Voeg Toe</button>
             <button class="btn btn-ghost" onclick="pasteFromClipboard()">📥 Plak vanaf Klembord</button>
@@ -259,12 +348,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <div id="ingest-status" class="status-box"></div>
         </div>
 
+        <!-- STAP 3 -->
         <div class="card">
           <h2><span>Stap 3 — Train & Exporteer Sovereign MycoLab Model</span></h2>
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <input id="pi-host-input" type="text" value="192.168.50.115" style="width:180px;font-family:inherit;" title="Raspberry Pi IP" />
+            <input id="pi-host-input" type="text" value="192.168.50.115" style="width:170px;" title="Raspberry Pi IP" />
             <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
-              <input id="chk-ollama-teacher" type="checkbox" /> Gebruik lokale Ollama teacher voor extra scenario's
+              <input id="chk-ollama-teacher" type="checkbox" /> Gebruik lokale Ollama teacher
             </label>
             <button id="btn-train" class="btn btn-primary" onclick="trainModel()">🚀 Haal Live Pi Data op & Train Model</button>
           </div>
@@ -272,16 +362,81 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <pre id="train-log" class="log" style="display:none;"></pre>
         </div>
 
+        <!-- DATASET & BOUWSTENEN VERKENNER -->
         <div class="card">
-          <h2><span>Recente Dataset Regels & Code-Bouwstenen</span><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;" onclick="loadOverview()">↻ Ververs</button></h2>
-          <div id="samples-box" class="stack" style="gap:8px;"></div>
+          <h2><span>Dataset & Code-Bouwstenen Verkenner</span><button class="btn btn-ghost btn-sm" onclick="loadDatasetBucket()">↻ Ververs</button></h2>
+          <div class="tab-row">
+            <button class="tab-btn active" data-bucket="train" onclick="switchBucket('train')">Train (<span id="tb-train">0</span>)</button>
+            <button class="tab-btn" data-bucket="forge" onclick="switchBucket('forge')">Eigen Forge (<span id="tb-forge">0</span>)</button>
+            <button class="tab-btn" data-bucket="eval" onclick="switchBucket('eval')">Toetsvragen (<span id="tb-eval">0</span>)</button>
+            <button class="tab-btn" data-bucket="extensions" onclick="switchBucket('extensions')">Code (<span id="tb-ext">0</span>)</button>
+            <input id="dataset-search" type="text" placeholder="Zoek in regels..." oninput="loadDatasetBucket()" style="max-width:220px;margin-left:auto;padding:6px 10px;" />
+          </div>
+          <div id="samples-box" class="stack" style="gap:8px;max-height:380px;overflow-y:auto;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAAK TOEVOEGEN / BEWERKEN MODAL -->
+  <div id="task-modal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="modal-title">Nieuwe Taak</h3>
+      <input type="hidden" id="m-orig-id" />
+      <div class="modal-grid">
+        <div>
+          <label class="field-lbl">Taak-ID (leeg = automatisch)</label>
+          <input id="m-id" type="text" placeholder="Bijv. T09 of M01" />
+        </div>
+        <div>
+          <label class="field-lbl">Aanbevolen AI</label>
+          <select id="m-ai">
+            <option value="gemini">Google Gemini (Gratis)</option>
+            <option value="chatgpt">ChatGPT (Gratis)</option>
+            <option value="claude">Claude (Gratis)</option>
+            <option value="grok">Grok (Gratis)</option>
+            <option value="ollama">Lokale Ollama (qwen3.5:4b)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-grid">
+        <div>
+          <label class="field-lbl">Type taak</label>
+          <select id="m-kind" onchange="toggleModalLang()">
+            <option value="jsonl">Training voorbeelden (JSONL)</option>
+            <option value="eval">Toetsvragen (Eval)</option>
+            <option value="code">Code-bouwsteen</option>
+          </select>
+        </div>
+        <div id="m-lang-wrap" style="display:none;">
+          <label class="field-lbl">Code-taal</label>
+          <select id="m-lang">
+            <option value="python">Python (Pi / Scripts)</option>
+            <option value="swift">Swift (iOS App)</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label class="field-lbl">Titel (korte naam van taak / paddenstoel)</label>
+        <input id="m-title" type="text" placeholder="Bijv. King Oyster (Pleurotus eryngii) & Blauwe Oesterzwam" />
+      </div>
+      <div style="margin-bottom:12px;">
+        <label class="field-lbl">Instructie / Focus (wat moet de AI precies weten of opleveren?)</label>
+        <textarea id="m-focus" rows="4" style="font-family:inherit;" placeholder="Beschrijf hier temperatuur, RV, substraat, problemen of precies wat jij wilt..."></textarea>
+      </div>
+      <div id="modal-err" class="status-box err" style="margin-bottom:10px;"></div>
+      <div style="display:flex;justify-content:space-between;gap:10px;">
+        <button id="m-del-btn" class="btn btn-danger btn-sm" onclick="deleteTaskFromModal()" style="display:none;">🗑️ Verwijderen</button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button class="btn btn-ghost" onclick="closeTaskModal()">Annuleren</button>
+          <button class="btn btn-primary" onclick="saveTaskFromModal()">💾 Taak Opslaan</button>
         </div>
       </div>
     </div>
   </div>
 
 <script>
-let state = { overview: null, taskId: 'T01', aiKey: 'gemini', isCustom: false };
+let state = { overview: null, taskId: null, aiKey: 'gemini', isCustom: false, bucket: 'train' };
 
 async function api(url, method = 'GET', body = null) {
   const opts = { method, headers: {} };
@@ -299,6 +454,10 @@ function showStatus(id, ok, msg) {
   el.textContent = msg;
 }
 
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
 async function loadOverview() {
   const data = await api('/api/overview');
   state.overview = data;
@@ -308,6 +467,10 @@ async function loadOverview() {
   document.getElementById('cnt-valid').textContent = c.valid ?? 0;
   document.getElementById('cnt-eval').textContent = c.eval ?? 0;
   document.getElementById('cnt-ext').textContent = c.extensions ?? 0;
+  document.getElementById('tb-train').textContent = c.train ?? 0;
+  document.getElementById('tb-forge').textContent = c.corpus ?? 0;
+  document.getElementById('tb-eval').textContent = c.eval ?? 0;
+  document.getElementById('tb-ext').textContent = c.extensions ?? 0;
 
   const env = data.env || {};
   const pi = env.pi || {};
@@ -329,37 +492,69 @@ async function loadOverview() {
     : 'Model nog niet getraind';
   document.getElementById('cnt-mae').textContent = md.mae_pct != null ? `${md.mae_pct}%` : '—';
 
+  const cfg = data.config || {};
+  document.getElementById('cfg-lang').value = cfg.language_mode || 'nl';
+  document.getElementById('cfg-style').value = cfg.answer_style || 'concise';
+  document.getElementById('cfg-batch').value = String(cfg.batch_override || 0);
+  document.getElementById('cfg-system').value = cfg.system_prompt || '';
+  document.getElementById('cfg-143').checked = cfg.compliance_143 !== false;
+  document.getElementById('pi-host-input').value = cfg.pi_host || '192.168.50.115';
+  const langMap = { nl: 'Nederlands', en: 'Engels', both: 'NL + EN' };
+  const styleMap = { concise: 'Kort & Krachtig', detailed: 'Uitgebreid' };
+  const batchTxt = (cfg.batch_override || 0) > 0 ? `${cfg.batch_override} regels/prompt` : 'Standaard per AI';
+  document.getElementById('settings-summary').textContent =
+    `Taal: ${langMap[cfg.language_mode] || 'NL'} • Stijl: ${styleMap[cfg.answer_style] || 'Kort'} • Aantal: ${batchTxt} • 1.4.3 Compliance: ${cfg.compliance_143 !== false ? 'Aan' : 'Uit'}`;
+
   const done = data.completed_count || 0;
   const tot = data.total_tasks || 1;
   document.getElementById('lbl-progress').textContent = `${done}/${tot} klaar`;
   document.getElementById('prog-bar').style.width = `${Math.round((done / tot) * 100)}%`;
 
   if (!state.isCustom && (!state.taskId || !data.tasks.some(t => t.id === state.taskId))) {
-    state.taskId = data.next_task_id || data.tasks[0]?.id || 'T01';
+    state.taskId = data.next_task_id || data.tasks[0]?.id || null;
+    const first = data.tasks.find(t => t.id === state.taskId);
+    if (first?.recommended_ai) state.aiKey = first.recommended_ai;
   }
 
   renderTasks();
   renderAIButtons();
-  renderSamples(data.recent_samples || [], data.extensions || []);
   await refreshPrompt();
+  await loadDatasetBucket();
 }
 
 function renderTasks() {
   const list = document.getElementById('task-list');
+  const q = (document.getElementById('task-search').value || '').trim().toLowerCase();
   list.innerHTML = '';
-  for (const t of (state.overview?.tasks || [])) {
-    const btn = document.createElement('button');
-    btn.className = 'task-item' + (!state.isCustom && state.taskId === t.id ? ' active' : '');
+
+  const tasks = (state.overview?.tasks || []).filter(t => {
+    if (!q) return true;
+    return (t.id + ' ' + t.title + ' ' + t.focus + ' ' + t.kind).toLowerCase().includes(q);
+  });
+
+  if (!tasks.length) {
+    list.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:12px;">Geen taken gevonden. Klik op "+ Nieuwe Taak" om er één toe te voegen!</div>';
+    return;
+  }
+
+  for (const t of tasks) {
+    const card = document.createElement('div');
+    card.className = 'task-card' + (!state.isCustom && state.taskId === t.id ? ' active' : '');
     const kindCls = t.kind === 'eval' ? 'eval' : (t.kind === 'code' ? 'code' : '');
     const contribs = (t.contributors || []).length ? ` • via ${t.contributors.join(', ')}` : '';
-    btn.innerHTML = `
+    card.innerHTML = `
       <div class="task-top">
-        <span><strong>${t.id}</strong> • aanbevolen: ${t.recommended_ai}${contribs}</span>
-        <span class="pill ${t.completed ? 'done' : kindCls}">${t.completed ? '✓ Klaar' : t.kind}</span>
+        <span><strong>${escapeHtml(t.id)}</strong> • ${escapeHtml(t.recommended_ai)}${escapeHtml(contribs)}</span>
+        <div class="task-actions">
+          <span class="pill ${t.completed ? 'done' : kindCls}">${t.completed ? '✓ Klaar' : escapeHtml(t.kind)}</span>
+          <button class="icon-btn" title="Markeer klaar/open" onclick="event.stopPropagation(); toggleTaskDone('${escapeHtml(t.id)}')">${t.completed ? '↺' : '✓'}</button>
+          <button class="icon-btn" title="Bewerk taak" onclick="event.stopPropagation(); openTaskModal('${escapeHtml(t.id)}')">✏️</button>
+          <button class="icon-btn del" title="Verwijder taak" onclick="event.stopPropagation(); quickDeleteTask('${escapeHtml(t.id)}')">🗑️</button>
+        </div>
       </div>
-      <div class="task-title">${t.title}</div>
+      <div class="task-title">${escapeHtml(t.title)}</div>
     `;
-    btn.onclick = async () => {
+    card.onclick = async () => {
       state.isCustom = false;
       state.taskId = t.id;
       state.aiKey = t.recommended_ai || 'gemini';
@@ -367,7 +562,7 @@ function renderTasks() {
       renderAIButtons();
       await refreshPrompt();
     };
-    list.appendChild(btn);
+    list.appendChild(card);
   }
 }
 
@@ -403,11 +598,15 @@ async function refreshPrompt() {
   if (state.isCustom) {
     const topic = document.getElementById('custom-topic').value.trim();
     const { kind, language } = parseCustomKind();
-    document.getElementById('active-task-badge').textContent = `Vrije Taak (${kind})`;
+    document.getElementById('active-task-badge').textContent = `Losse Opdracht (${kind})`;
     res = await api('/api/prompt', 'POST', { custom_topic: topic, kind, language, ai_key: state.aiKey });
-  } else {
+  } else if (state.taskId) {
     document.getElementById('active-task-badge').textContent = `Taak ${state.taskId}`;
     res = await api('/api/prompt', 'POST', { task_id: state.taskId, ai_key: state.aiKey });
+  } else {
+    document.getElementById('active-task-badge').textContent = 'Geen taak geselecteerd';
+    document.getElementById('prompt-box').value = '';
+    return;
   }
   document.getElementById('prompt-box').value = res.prompt || '';
 }
@@ -415,20 +614,134 @@ async function refreshPrompt() {
 async function activateCustomTask() {
   const topic = document.getElementById('custom-topic').value.trim();
   if (!topic) {
-    showStatus('prompt-status', false, 'Typ eerst een onderwerp bij Vrij Onderwerp.');
+    showStatus('prompt-status', false, 'Typ eerst een onderwerp bij Snelle Losse Opdracht.');
     return;
   }
   state.isCustom = true;
   renderTasks();
   await refreshPrompt();
-  showStatus('prompt-status', true, 'Eigen prompt klaar! Klik nu op "1. Kopieer Prompt" of "Voer uit met Ollama".');
+  showStatus('prompt-status', true, 'Prompt klaar! Kopieer hem of voer uit met Ollama.');
 }
 
+// --- SETTINGS ---
+function toggleSettingsPanel() {
+  const p = document.getElementById('settings-panel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+async function saveConfig() {
+  const payload = {
+    language_mode: document.getElementById('cfg-lang').value,
+    answer_style: document.getElementById('cfg-style').value,
+    batch_override: parseInt(document.getElementById('cfg-batch').value || '0', 10),
+    system_prompt: document.getElementById('cfg-system').value,
+    compliance_143: document.getElementById('cfg-143').checked,
+    pi_host: document.getElementById('pi-host-input').value.trim() || '192.168.50.115',
+  };
+  const res = await api('/api/config', 'POST', payload);
+  if (res.success) {
+    showStatus('cfg-status', true, '✅ Instellingen opgeslagen en prompt vernieuwd!');
+    await loadOverview();
+  } else {
+    showStatus('cfg-status', false, `❌ ${res.error || 'Kon niet opslaan'}`);
+  }
+}
+
+// --- TASK MODAL & CRUD ---
+function toggleModalLang() {
+  const k = document.getElementById('m-kind').value;
+  document.getElementById('m-lang-wrap').style.display = k === 'code' ? 'block' : 'none';
+}
+
+function openTaskModal(taskId) {
+  document.getElementById('modal-err').className = 'status-box err';
+  if (taskId) {
+    const t = (state.overview?.tasks || []).find(x => x.id === taskId);
+    if (!t) return;
+    document.getElementById('modal-title').textContent = `Taak Bewerken (${t.id})`;
+    document.getElementById('m-orig-id').value = t.id;
+    document.getElementById('m-id').value = t.id;
+    document.getElementById('m-title').value = t.title || '';
+    document.getElementById('m-focus').value = t.focus || '';
+    document.getElementById('m-kind').value = t.kind || 'jsonl';
+    document.getElementById('m-lang').value = t.language || 'python';
+    document.getElementById('m-ai').value = t.recommended_ai || 'gemini';
+    document.getElementById('m-del-btn').style.display = 'inline-flex';
+  } else {
+    document.getElementById('modal-title').textContent = 'Nieuwe Eigen Taak Toevoegen';
+    document.getElementById('m-orig-id').value = '';
+    document.getElementById('m-id').value = '';
+    document.getElementById('m-title').value = '';
+    document.getElementById('m-focus').value = '';
+    document.getElementById('m-kind').value = 'jsonl';
+    document.getElementById('m-lang').value = 'python';
+    document.getElementById('m-ai').value = 'gemini';
+    document.getElementById('m-del-btn').style.display = 'none';
+  }
+  toggleModalLang();
+  document.getElementById('task-modal').classList.add('open');
+}
+
+function closeTaskModal() {
+  document.getElementById('task-modal').classList.remove('open');
+}
+
+async function saveTaskFromModal() {
+  const payload = {
+    original_id: document.getElementById('m-orig-id').value,
+    id: document.getElementById('m-id').value.trim(),
+    title: document.getElementById('m-title').value.trim(),
+    focus: document.getElementById('m-focus').value.trim(),
+    kind: document.getElementById('m-kind').value,
+    language: document.getElementById('m-lang').value,
+    recommended_ai: document.getElementById('m-ai').value,
+  };
+  const res = await api('/api/tasks/save', 'POST', payload);
+  if (!res.success) {
+    showStatus('modal-err', false, res.error || 'Vul titel en instructie in.');
+    return;
+  }
+  closeTaskModal();
+  state.isCustom = false;
+  state.taskId = res.task.id;
+  state.aiKey = res.task.recommended_ai || state.aiKey;
+  await loadOverview();
+}
+
+async function deleteTaskFromModal() {
+  const tid = document.getElementById('m-orig-id').value;
+  if (!tid || !confirm(`Weet je zeker dat je taak ${tid} wilt verwijderen?`)) return;
+  await api('/api/tasks/delete', 'POST', { task_id: tid });
+  closeTaskModal();
+  if (state.taskId === tid) state.taskId = null;
+  await loadOverview();
+}
+
+async function quickDeleteTask(tid) {
+  if (!confirm(`Taak ${tid} uit je lijst verwijderen?`)) return;
+  await api('/api/tasks/delete', 'POST', { task_id: tid });
+  if (state.taskId === tid) state.taskId = null;
+  await loadOverview();
+}
+
+async function toggleTaskDone(tid) {
+  await api('/api/tasks/toggle', 'POST', { task_id: tid });
+  await loadOverview();
+}
+
+async function resetTasksToDefault() {
+  if (!confirm('Wil je de standaard voorbeeldtaken terugzetten? Jouw eigen aanpassingen worden dan vervangen door de starter-lijst.')) return;
+  await api('/api/tasks/reset', 'POST', {});
+  state.taskId = null;
+  await loadOverview();
+}
+
+// --- STAP 1, 2, 3 ---
 async function copyPrompt() {
   const text = document.getElementById('prompt-box').value;
   try {
     await navigator.clipboard.writeText(text);
-    showStatus('prompt-status', true, '✅ Prompt gekopieerd! Plak hem nu in de gekozen AI-chat en plak het antwoord hieronder in Stap 2.');
+    showStatus('prompt-status', true, '✅ Prompt gekopieerd! Plak hem in de AI-chat en plak het antwoord bij Stap 2.');
   } catch (e) {
     document.getElementById('prompt-box').select();
     document.execCommand('copy');
@@ -441,7 +754,7 @@ async function pasteFromClipboard() {
     const txt = await navigator.clipboard.readText();
     document.getElementById('response-box').value = txt;
   } catch (e) {
-    showStatus('ingest-status', false, 'Browser staat direct plakken niet toe; druk gewoon op Cmd+V in het tekstvak.');
+    showStatus('ingest-status', false, 'Druk op Cmd+V in het tekstvak om te plakken.');
   }
 }
 
@@ -481,9 +794,10 @@ async function runOllama() {
   btn.textContent = '⏳ Lokale Ollama denkt na...';
   try {
     const { kind, language } = parseCustomKind();
+    const promptOverride = document.getElementById('prompt-box').value;
     const payload = state.isCustom
-      ? { custom_topic: document.getElementById('custom-topic').value.trim(), custom_kind: kind, custom_language: language }
-      : { task_id: state.taskId };
+      ? { custom_topic: document.getElementById('custom-topic').value.trim(), custom_kind: kind, custom_language: language, prompt_override: promptOverride }
+      : { task_id: state.taskId, prompt_override: promptOverride };
     const res = await api('/api/run_ollama', 'POST', payload);
     if (!res.success) {
       showStatus('prompt-status', false, `❌ ${res.error}`);
@@ -521,28 +835,63 @@ async function trainModel() {
   }
 }
 
-function renderSamples(samples, extensions) {
+// --- DATASET & EXTENSIONS EXPLORER ---
+function switchBucket(bucket) {
+  state.bucket = bucket;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.bucket === bucket));
+  loadDatasetBucket();
+}
+
+async function loadDatasetBucket() {
+  const q = encodeURIComponent(document.getElementById('dataset-search').value || '');
+  const res = await api(`/api/dataset?bucket=${encodeURIComponent(state.bucket)}&q=${q}`);
   const box = document.getElementById('samples-box');
   box.innerHTML = '';
-  for (const ext of extensions.slice(0, 4)) {
+
+  if (state.bucket === 'extensions') {
+    const exts = res.items || [];
+    if (!exts.length) {
+      box.innerHTML = '<div style="font-size:12px;color:var(--muted);">Nog geen code-bouwstenen opgeslagen.</div>';
+      return;
+    }
+    for (const ext of exts) {
+      const d = document.createElement('div');
+      d.className = 'sample-item';
+      d.innerHTML = `
+        <div class="sample-head">
+          <strong>🧩 ${escapeHtml(ext.filename)} (${ext.lines} regels)</strong>
+          <button class="icon-btn del" onclick="deleteDatasetItem('extensions', '${escapeHtml(ext.filename)}')">🗑️ Verwijder</button>
+        </div>
+        <pre class="log">${escapeHtml(ext.content || ext.preview)}</pre>
+      `;
+      box.appendChild(d);
+    }
+    return;
+  }
+
+  const rows = res.items || [];
+  if (!rows.length) {
+    box.innerHTML = '<div style="font-size:12px;color:var(--muted);">Geen voorbeelden in dit tabblad.</div>';
+    return;
+  }
+  for (const s of rows) {
     const d = document.createElement('div');
     d.className = 'sample-item';
-    d.innerHTML = `<strong>🧩 Bouwsteen: ${ext.filename}</strong> (${ext.lines} regels)<pre class="log">${escapeHtml(ext.preview)}</pre>`;
+    d.innerHTML = `
+      <div class="sample-head">
+        <strong style="color:var(--cyan);">Vraag: ${escapeHtml(s.user)}</strong>
+        <button class="icon-btn del" title="Verwijder dit voorbeeld" onclick="deleteDatasetItem('${escapeHtml(state.bucket)}', '${escapeHtml(s.hash)}')">🗑️</button>
+      </div>
+      <div style="color:#a7f3d0;"><strong>Antwoord:</strong> ${escapeHtml(s.assistant)}</div>
+    `;
     box.appendChild(d);
-  }
-  for (const s of samples.slice(0, 5)) {
-    const d = document.createElement('div');
-    d.className = 'sample-item';
-    d.innerHTML = `<strong>[${s.bucket}] Vraag:</strong> ${escapeHtml(s.user)}<br/><span style="color:#a7f3d0;"><strong>Antwoord:</strong> ${escapeHtml(s.assistant)}</span>`;
-    box.appendChild(d);
-  }
-  if (!box.children.length) {
-    box.innerHTML = '<div style="font-size:12px;color:var(--muted);">Nog geen voorbeelden weergegeven.</div>';
   }
 }
 
-function escapeHtml(str) {
-  return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+async function deleteDatasetItem(bucket, idOrHash) {
+  if (!confirm('Dit item verwijderen uit de dataset?')) return;
+  await api('/api/dataset/delete', 'POST', { bucket, key: idOrHash });
+  await loadOverview();
 }
 
 loadOverview();
@@ -587,8 +936,22 @@ class StudioHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/overview":
             with STUDIO_LOCK:
                 ov = forge.get_forge_overview(include_live_env=True)
-                ov["recent_samples"] = _read_recent_samples(limit=6)
             self._send_json(200, ov)
+            return
+        if parsed.path == "/api/dataset":
+            qs = urllib.parse.parse_qs(parsed.query)
+            bucket = (qs.get("bucket") or ["train"])[0]
+            q = (qs.get("q") or [""])[0]
+            with STUDIO_LOCK:
+                if bucket == "extensions":
+                    exts = forge.list_extensions()
+                    if q.strip():
+                        ql = q.strip().lower()
+                        exts = [e for e in exts if ql in e["filename"].lower() or ql in e.get("content", "").lower()]
+                    self._send_json(200, {"success": True, "items": exts})
+                else:
+                    items = forge.read_bucket_records(bucket=bucket, query=q, limit=40)
+                    self._send_json(200, {"success": True, "items": items})
             return
         self._send_json(404, {"success": False, "error": "Niet gevonden"})
 
@@ -598,6 +961,50 @@ class StudioHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
         except Exception as e:
             self._send_json(400, {"success": False, "error": f"Ongeldige JSON body: {e}"})
+            return
+
+        if parsed.path == "/api/config":
+            with STUDIO_LOCK:
+                cfg = forge.save_config(body)
+            self._send_json(200, {"success": True, "config": cfg})
+            return
+
+        if parsed.path == "/api/tasks/save":
+            with STUDIO_LOCK:
+                try:
+                    task = forge.upsert_task(body)
+                    self._send_json(200, {"success": True, "task": task})
+                except ValueError as ve:
+                    self._send_json(400, {"success": False, "error": str(ve)})
+            return
+
+        if parsed.path == "/api/tasks/delete":
+            with STUDIO_LOCK:
+                ok = forge.delete_task(str(body.get("task_id") or ""))
+            self._send_json(200 if ok else 404, {"success": ok})
+            return
+
+        if parsed.path == "/api/tasks/toggle":
+            with STUDIO_LOCK:
+                new_state = forge.toggle_task_completed(str(body.get("task_id") or ""), body.get("completed"))
+            self._send_json(200, {"success": True, "completed": new_state})
+            return
+
+        if parsed.path == "/api/tasks/reset":
+            with STUDIO_LOCK:
+                tasks = forge.reset_tasks_to_default()
+            self._send_json(200, {"success": True, "tasks": tasks})
+            return
+
+        if parsed.path == "/api/dataset/delete":
+            bucket = str(body.get("bucket") or "")
+            key = str(body.get("key") or "")
+            with STUDIO_LOCK:
+                if bucket == "extensions":
+                    ok = forge.delete_extension(key)
+                else:
+                    ok = forge.delete_record_by_hash(bucket, key)
+            self._send_json(200 if ok else 404, {"success": ok})
             return
 
         if parsed.path == "/api/prompt":
@@ -641,6 +1048,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     custom_topic=body.get("custom_topic"),
                     custom_kind=str(body.get("custom_kind") or "jsonl"),
                     custom_language=str(body.get("custom_language") or "python"),
+                    prompt_override=body.get("prompt_override"),
                 )
             self._send_json(200 if res.get("success") else 503, res)
             return

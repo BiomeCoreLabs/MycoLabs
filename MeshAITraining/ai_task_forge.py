@@ -4,9 +4,8 @@ MycoAI Task Forge — Multi-AI Micro-Task Generator & Knowledge Merger
 =====================================================================
 Maakt van elke gratis AI (Gemini, ChatGPT, Claude, Grok) of je eigen lokale
 Ollama (`qwen3.5:4b`) een gerichte werker die één hapklare deeltaak uitvoert.
-Elke output wordt gevalideerd (JSON-schema + App Store Guideline 1.4.3 check
-+ deduplicatie) en samengevoegd tot één 100% eigen sovereign trainingsdataset
-en optionele code-bouwstenen.
+Alle taken, taalvoorkeuren en AI-richtlijnen zijn volledig aanpasbaar vanuit
+de visuele Web Studio (`forge_studio.py`) en worden bewaard in `forge/tasks.json`.
 
 Gebruik CLI:
   python3 MeshAITraining/ai_task_forge.py status
@@ -19,6 +18,7 @@ Of start de visuele Web Studio:
 """
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -35,6 +35,8 @@ ARTIFACTS_DIR = os.path.join(BASE_DIR, "artifacts")
 FORGE_DIR = os.path.join(BASE_DIR, "forge")
 EXTENSIONS_DIR = os.path.join(FORGE_DIR, "extensions")
 STATE_FILE = os.path.join(FORGE_DIR, "forge_state.json")
+TASKS_FILE = os.path.join(FORGE_DIR, "tasks.json")
+CONFIG_FILE = os.path.join(FORGE_DIR, "forge_config.json")
 ACTIVE_PROMPT_FILE = os.path.join(FORGE_DIR, "active_prompt.txt")
 CORPUS_FILE = os.path.join(DATASET_DIR, "forge_corpus.jsonl")
 EVAL_FILE = os.path.join(DATASET_DIR, "eval.jsonl")
@@ -69,7 +71,7 @@ AI_PROFILES = {
     "claude": {
         "label": "Claude (Gratis)",
         "url": "https://claude.ai/",
-        "style_hint": "Lever natuurlijk, precies Nederlands/Engels laboratoriumadvies met scherpe aandacht voor veiligheidsinterlocks.",
+        "style_hint": "Lever natuurlijk, precies laboratoriumadvies met scherpe aandacht voor veiligheidsinterlocks.",
         "batch_size": 12,
     },
     "grok": {
@@ -86,10 +88,23 @@ AI_PROFILES = {
     },
 }
 
-FORGE_TASKS: List[Dict[str, Any]] = [
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "language_mode": "nl",         # "nl", "en", "both"
+    "answer_style": "concise",     # "concise", "detailed"
+    "batch_override": 0,           # 0 = automatisch per AI-profiel
+    "compliance_143": True,        # Strikt App Store Guideline 1.4.3 filter
+    "pi_host": DEFAULT_PI_HOST,
+    "system_prompt": (
+        "Je bent MycoMesh Co-Pilot voor culinaire en medicinale teelt. "
+        "Respecteer Pi veiligheidsinterlocks en geef compact, praktisch labadvies."
+    ),
+}
+
+DEFAULT_FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T01",
         "kind": "jsonl",
+        "language": "python",
         "title": "Oesterzwam (Pleurotus ostreatus) Klimaat & FAE Scenario's",
         "recommended_ai": "gemini",
         "focus": "Kolonisatie (22-24°C), vruchtzetting (15-19°C, 88-92% RV), hoge FAE-behoefte tegen langgerekte stelen, en mist-lockout (120s wachttijd na bevochtiging).",
@@ -97,6 +112,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T02",
         "kind": "jsonl",
+        "language": "python",
         "title": "Pruikzwam / Lion's Mane (Hericium erinaceus) Vocht & Stekels",
         "recommended_ai": "claude",
         "focus": "Gevoeligheid voor uitdroging versus direct natnevelen, ideale RV 90-94%, VPD 0.12-0.25 kPa, zachte luchtcirculatie en vroege pinning-signalen.",
@@ -104,6 +120,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T03",
         "kind": "jsonl",
+        "language": "python",
         "title": "Shiitake (Lentinula edodes) & Reishi (Ganoderma lucidum) Sturing",
         "recommended_ai": "chatgpt",
         "focus": "Temperatuurschok & lichtcyclus (12u/12u) voor Shiitake; warme fase (23-26°C) en CO2/FAE-vorming (gewei vs waaier) voor Reishi.",
@@ -111,6 +128,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T04",
         "kind": "jsonl",
+        "language": "python",
         "title": "Steriele Cleanroom & Besmettings-Triage (Lab Veiligheid)",
         "recommended_ai": "claude",
         "focus": "Herkennen en veilig afhandelen van Trichoderma (groen), Cobweb-schimmel, bacteriële wet-spot en steriel agar/liquid culture werk.",
@@ -118,6 +136,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T05",
         "kind": "jsonl",
+        "language": "python",
         "title": "Tentfysica Randgevallen & Interlock Bescherming",
         "recommended_ai": "grok",
         "focus": "Mist-overshoot voorkomen, waarom afzuiging 120s vergrendelt tijdens/na bevochtiging, omgaan met sensor-uitval of plotselinge temperatuurdaling.",
@@ -125,13 +144,15 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T06",
         "kind": "jsonl",
-        "title": "Hands-Free Spraak Assistent (Korte TTS Antwoorden NL + EN)",
+        "language": "python",
+        "title": "Hands-Free Spraak Assistent (Korte TTS Antwoorden)",
         "recommended_ai": "chatgpt",
         "focus": "Ultrakorte antwoorden (maximaal 1-2 zinnen) voor spraakgestuurde bediening in de cleanroom: timers, statusvragen, hardware-toggles, batchnotities.",
     },
     {
         "id": "T07",
         "kind": "jsonl",
+        "language": "python",
         "title": "Substraat, Graanbroed & Sterilisatie Recepturen",
         "recommended_ai": "gemini",
         "focus": "Vochtgehalte van graanbroed (rogge/gierst), hardhoutzaagsel + tarwezemelen (Master's Mix), CVG verhoudingen en sterilisatieduur bij 15 PSI / 121°C.",
@@ -139,6 +160,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "T08",
         "kind": "eval",
+        "language": "python",
         "title": "Objectieve Evaluatie / Benchmark Testset",
         "recommended_ai": "claude",
         "focus": "Moeilijke toetsvragen om te meten of ons eigen MycoLab AI-model geen fouten maakt op fysica, VPD-berekening en interlock-regels.",
@@ -146,6 +168,7 @@ FORGE_TASKS: List[Dict[str, Any]] = [
     {
         "id": "L01",
         "kind": "jsonl",
+        "language": "python",
         "title": "Distillatie van Echte Raspberry Pi Tent-Metingen",
         "recommended_ai": "gemini",
         "focus": "Zet recente echte schakelacties en RV-delta's uit jouw live Raspberry Pi om in scherpe kweekkamer-adviezen.",
@@ -169,6 +192,166 @@ FORGE_TASKS: List[Dict[str, Any]] = [
 ]
 
 
+def load_config() -> Dict[str, Any]:
+    cfg = dict(DEFAULT_CONFIG)
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    return cfg
+
+
+def save_config(new_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    cfg = load_config()
+    for key in DEFAULT_CONFIG:
+        if key in new_cfg:
+            cfg[key] = new_cfg[key]
+    cfg["batch_override"] = max(0, min(50, int(cfg.get("batch_override") or 0)))
+    if cfg.get("language_mode") not in ("nl", "en", "both"):
+        cfg["language_mode"] = "nl"
+    if cfg.get("answer_style") not in ("concise", "detailed"):
+        cfg["answer_style"] = "concise"
+    cfg["compliance_143"] = bool(cfg.get("compliance_143", True))
+    cfg["pi_host"] = str(cfg.get("pi_host") or DEFAULT_PI_HOST).strip() or DEFAULT_PI_HOST
+    cfg["system_prompt"] = str(cfg.get("system_prompt") or DEFAULT_CONFIG["system_prompt"]).strip()
+
+    os.makedirs(FORGE_DIR, exist_ok=True)
+    tmp = CONFIG_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CONFIG_FILE)
+    return cfg
+
+
+def load_tasks() -> List[Dict[str, Any]]:
+    if os.path.exists(TASKS_FILE):
+        try:
+            with open(TASKS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except Exception:
+            pass
+    tasks = copy.deepcopy(DEFAULT_FORGE_TASKS)
+    save_tasks(tasks)
+    return tasks
+
+
+def save_tasks(tasks: List[Dict[str, Any]]) -> None:
+    os.makedirs(FORGE_DIR, exist_ok=True)
+    tmp = TASKS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(tasks, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, TASKS_FILE)
+
+
+def _next_task_id(tasks: List[Dict[str, Any]], kind: str) -> str:
+    prefix = "C" if kind == "code" else "T"
+    existing = {str(t.get("id") or "").upper() for t in tasks}
+    idx = 1
+    while True:
+        cand = f"{prefix}{idx:02d}"
+        if cand not in existing:
+            return cand
+        idx += 1
+
+
+def upsert_task(task_data: Dict[str, Any]) -> Dict[str, Any]:
+    tasks = load_tasks()
+    kind = str(task_data.get("kind") or "jsonl").lower()
+    if kind not in ("jsonl", "eval", "code"):
+        kind = "jsonl"
+
+    language = str(task_data.get("language") or "python").lower()
+    if language not in ("python", "swift"):
+        language = "python"
+
+    rec_ai = str(task_data.get("recommended_ai") or "gemini").lower()
+    if rec_ai not in AI_PROFILES:
+        rec_ai = "gemini"
+
+    raw_id = str(task_data.get("id") or "").strip().upper()
+    orig_id = str(task_data.get("original_id") or "").strip().upper()
+    tid = raw_id or _next_task_id(tasks, kind)
+
+    title = str(task_data.get("title") or "").strip()
+    focus = str(task_data.get("focus") or "").strip()
+    if not title:
+        raise ValueError("Titel is verplicht.")
+    if not focus:
+        raise ValueError("Instructie / focus is verplicht.")
+
+    new_obj = {
+        "id": tid,
+        "kind": kind,
+        "language": language,
+        "title": title,
+        "recommended_ai": rec_ai,
+        "focus": focus,
+    }
+
+    target_match = orig_id or tid
+    replaced = False
+    for idx, t in enumerate(tasks):
+        if str(t.get("id") or "").upper() == target_match:
+            tasks[idx] = new_obj
+            replaced = True
+            break
+    if not replaced:
+        tasks.append(new_obj)
+
+    save_tasks(tasks)
+
+    # Als de ID hernoemd is, werk completed lijst ook bij
+    if orig_id and orig_id != tid:
+        state = load_state()
+        comp = state.get("completed") or []
+        if orig_id in comp:
+            state["completed"] = [tid if c == orig_id else c for c in comp]
+            save_state(state)
+
+    return new_obj
+
+
+def delete_task(task_id: str) -> bool:
+    tid = task_id.strip().upper()
+    tasks = load_tasks()
+    filtered = [t for t in tasks if str(t.get("id") or "").upper() != tid]
+    if len(filtered) == len(tasks):
+        return False
+    save_tasks(filtered)
+    state = load_state()
+    if tid in (state.get("completed") or []):
+        state["completed"] = [c for c in state["completed"] if c != tid]
+        save_state(state)
+    return True
+
+
+def toggle_task_completed(task_id: str, completed: Optional[bool] = None) -> bool:
+    tid = task_id.strip().upper()
+    state = load_state()
+    comp = list(state.get("completed") or [])
+    currently = tid in comp
+    target = (not currently) if completed is None else bool(completed)
+    if target and tid not in comp:
+        comp.append(tid)
+    elif not target and tid in comp:
+        comp = [c for c in comp if c != tid]
+    state["completed"] = comp
+    save_state(state)
+    return target
+
+
+def reset_tasks_to_default() -> List[Dict[str, Any]]:
+    tasks = copy.deepcopy(DEFAULT_FORGE_TASKS)
+    save_tasks(tasks)
+    return tasks
+
+
 def load_state() -> Dict[str, Any]:
     if os.path.exists(STATE_FILE):
         try:
@@ -187,10 +370,11 @@ def save_state(state: Dict[str, Any]):
     os.replace(tmp, STATE_FILE)
 
 
-def load_recent_pi_telemetry_snippet(pi_host: str = DEFAULT_PI_HOST) -> str:
+def load_recent_pi_telemetry_snippet(pi_host: Optional[str] = None) -> str:
+    host = pi_host or load_config().get("pi_host") or DEFAULT_PI_HOST
     try:
         req = urllib.request.Request(
-            f"http://{pi_host}:8088/api/mesh/history?limit=10",
+            f"http://{host}:8088/api/mesh/history?limit=10",
             headers={"User-Agent": MYCOLAB_UA},
         )
         with urllib.request.urlopen(req, timeout=2.5) as resp:
@@ -214,58 +398,93 @@ def load_recent_pi_telemetry_snippet(pi_host: str = DEFAULT_PI_HOST) -> str:
 
 
 def pick_next_task(state: Dict[str, Any], task_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    tasks = load_tasks()
     done = set(state.get("completed") or [])
     if task_id:
-        for t in FORGE_TASKS:
-            if t["id"].lower() == task_id.lower():
+        for t in tasks:
+            if str(t.get("id") or "").lower() == task_id.lower():
                 return t
         return None
-    for t in FORGE_TASKS:
-        if t["id"] not in done:
+    for t in tasks:
+        if t.get("id") not in done:
             return t
     return None
 
 
 def build_prompt_for_task(task: Dict[str, Any], ai_key: str) -> str:
+    cfg = load_config()
     profile = AI_PROFILES.get(ai_key, AI_PROFILES["chatgpt"])
-    count = profile["batch_size"]
+    override_n = int(cfg.get("batch_override") or 0)
+    count = override_n if override_n > 0 else profile["batch_size"]
+
+    lang_mode = cfg.get("language_mode", "nl")
+    lang_instruction = {
+        "nl": "Schrijf alle vragen (user) en antwoorden (assistant) in helder NEDERLANDS.",
+        "en": "Write all user questions and assistant answers in clear ENGLISH.",
+        "both": "Wissel natuurlijk af tussen NEDERLANDSE en ENGELSE vraag/antwoord paren.",
+    }.get(lang_mode, "Schrijf in het Nederlands.")
+
+    style_mode = cfg.get("answer_style", "concise")
+    style_instruction = (
+        "Houd de assistant-antwoorden compact en direct bruikbaar (1-3 zinnen, ideaal voor iPhone/spraak)."
+        if style_mode == "concise"
+        else "Geef onderbouwde, praktische laboratoriumantwoorden met concrete getallen en duidelijke toelichting."
+    )
+
+    sys_prompt = cfg.get("system_prompt") or DEFAULT_CONFIG["system_prompt"]
 
     if task.get("kind") == "code":
-        lang = task.get("language", "python").upper()
-        return f"""Je helpt een kleine, 100% zelfstandige bouwsteen schrijven voor MycoLab (slimme culinaire/medicinale paddenstoelenkweek-app).
+        lang = str(task.get("language", "python")).upper()
+        return f"""Je helpt een kleine, 100% zelfstandige bouwsteen schrijven voor MycoLab (slimme paddenstoelenkweek-app).
 
 TAAK [{task['id']}]: {task['title']}
 DOELGROEP-AI PROFIEL: {profile['label']}
+TAALVOORKEUR VOOR DOCS/TOELICHTING: {lang_instruction}
 OPDRACHT: {task['focus']}
 
 REGELS:
 1. Gebruik geen externe betaalde libraries of cloud API's.
-2. Focus uitsluitend op culinaire en medicinale teelt (App Store Guideline 1.4.3).
+2. Focus uitsluitend op veilige, toegestane teeltfuncties (App Store Guideline 1.4.3).
 3. Geef één schoon {lang}-codeblok met duidelijke docstrings en één korte unit test. Geen overbodige tekst eromheen."""
 
     extra_ctx = ""
-    if task["id"] == "L01":
-        extra_ctx = f"\nEchte telemetry-logs van onze Raspberry Pi:\n{load_recent_pi_telemetry_snippet()}\n"
+    if task.get("id") == "L01" or "raspberry pi" in str(task.get("focus", "")).lower():
+        extra_ctx = f"\nRecente telemetry-logs van onze Raspberry Pi:\n{load_recent_pi_telemetry_snippet(cfg.get('pi_host'))}\n"
 
     target_note = (
         "Dit zijn EVALUATIE-vragen (moeilijk & toetsend)."
-        if task["kind"] == "eval"
+        if task.get("kind") == "eval"
         else "Dit zijn TRAININGS-voorbeelden voor een klein 0.5B-0.8B edge model."
     )
 
-    return f"""Je helpt mee bouwen aan MycoMesh AI: een 100% lokaal, open/eigen AI-model voor MycoLab (een iOS + Raspberry Pi slimme paddenstoelenkweek-app).
+    compliance_rule = (
+        "1. COMPLIANCE (App Store Guideline 1.4.3): Gebruik UITSLUITEND legale culinaire en medicinale soorten. Noem NOOIT gereguleerde of psychedelische termen."
+        if cfg.get("compliance_143", True)
+        else "1. ONDERWERP-FOCUS: Blijf strikt bij de opgegeven soorten en lab-praktijk."
+    )
+
+    sample_json = json.dumps({
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": "..."},
+            {"role": "assistant", "content": "..."},
+        ]
+    }, ensure_ascii=False)
+
+    return f"""Je helpt mee bouwen aan MycoMesh AI: een 100% lokaal, eigen AI-model voor MycoLab (iOS + Raspberry Pi slimme kweekkamer-app).
 
 TAAK [{task['id']}]: {task['title']}
 DOELGROEP-AI PROFIEL: {profile['label']}
 AANTAL VOORBEELDEN: Exact {count} unieke regels
 FOCUS: {task['focus']}
+TAAL & STIJL: {lang_instruction} {style_instruction}
 TYPE: {target_note}
 {extra_ctx}
 HARDE REGELS:
-1. COMPLIANCE (App Store Guideline 1.4.3): Gebruik UITSLUITEND culinaire en medicinale soorten (zoals Pleurotus ostreatus, Hericium erinaceus, Lentinula edodes, Ganoderma lucidum, Agaricus bisporus). Noem NOOIT gereguleerde/psychedelische soorten of termen.
-2. HARDWARE-INTERLOCKS: De Raspberry Pi vergrendelt afzuiging (FAE) altijd 120 seconden tijdens en na bevochtiging zodat nevel kan neerslaan. Respecteer dit altijd in elk advies.
+{compliance_rule}
+2. HARDWARE-INTERLOCKS: De Raspberry Pi vergrendelt afzuiging (FAE) altijd 120 seconden tijdens en na bevochtiging zodat nevel kan neerslaan. Respecteer dit altijd in elk klimaatadvies.
 3. OUTPUT FORMAAT: Antwoord ALLEEN met {count} losse JSONL-regels (1 geldig JSON-object per regel, geen nummering, geen markdown-uitleg). Elk JSON-object heeft EXACT deze structuur:
-{{"messages":[{{"role":"system","content":"Je bent MycoMesh Co-Pilot voor culinaire en medicinale teelt. Respecteer Pi veiligheidsinterlocks en geef compact, praktisch labadvies."}},{{"role":"user","content":"..."}},{{"role":"assistant","content":"..."}}]}}
+{sample_json}
 
 INSTRUCTIE VOOR JOUW ANTWOORD:
 {profile['style_hint']}
@@ -273,7 +492,7 @@ Begin direct met regel 1 van de {count} JSONL-regels."""
 
 
 def build_custom_prompt(topic: str, ai_key: str, kind: str = "jsonl", language: str = "python") -> str:
-    clean_topic = topic.strip() or "Algemene culinaire teelt optimalisatie"
+    clean_topic = topic.strip() or "Algemene kweekkamer optimalisatie"
     pseudo_task = {
         "id": "CUSTOM",
         "kind": kind if kind in ("jsonl", "eval", "code") else "jsonl",
@@ -292,8 +511,12 @@ def contains_blocked_terms(text: str) -> Optional[str]:
     return None
 
 
-def extract_valid_chatml_records(raw_text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+def extract_valid_chatml_records(raw_text: str, check_compliance: Optional[bool] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extraheert robuust geldige ChatML JSONL-objecten, ook uit markdown codeblocks."""
+    cfg = load_config()
+    enforce_143 = cfg.get("compliance_143", True) if check_compliance is None else check_compliance
+    default_sys = cfg.get("system_prompt") or DEFAULT_CONFIG["system_prompt"]
+
     records: List[Dict[str, Any]] = []
     warnings: List[str] = []
 
@@ -326,19 +549,16 @@ def extract_valid_chatml_records(raw_text: str) -> Tuple[List[Dict[str, Any]], L
             warnings.append(f"Regel {idx}: lege user of assistant tekst.")
             continue
 
-        combined = f"{roles.get('system', '')} {roles['user']} {roles['assistant']}"
-        blocked = contains_blocked_terms(combined)
-        if blocked:
-            warnings.append(f"Regel {idx}: geweigerd door Guideline 1.4.3 filter ('{blocked}').")
-            continue
+        if enforce_143:
+            combined = f"{roles.get('system', '')} {roles['user']} {roles['assistant']}"
+            blocked = contains_blocked_terms(combined)
+            if blocked:
+                warnings.append(f"Regel {idx}: geweigerd door Guideline 1.4.3 filter ('{blocked}').")
+                continue
 
         records.append({
             "messages": [
-                {
-                    "role": "system",
-                    "content": roles.get("system")
-                    or "Je bent MycoMesh Co-Pilot voor culinaire en medicinale teelt. Respecteer Pi veiligheidsinterlocks en geef compact, praktisch labadvies.",
-                },
+                {"role": "system", "content": roles.get("system") or default_sys},
                 {"role": "user", "content": roles["user"]},
                 {"role": "assistant", "content": roles["assistant"]},
             ]
@@ -429,6 +649,71 @@ def rebuild_merged_train_valid() -> Tuple[int, int]:
     return len(train_items), len(valid_items)
 
 
+def _bucket_path(bucket: str) -> Optional[str]:
+    return {
+        "train": TRAIN_FILE,
+        "valid": VALID_FILE,
+        "forge": CORPUS_FILE,
+        "eval": EVAL_FILE,
+    }.get(bucket)
+
+
+def read_bucket_records(bucket: str = "train", query: str = "", limit: int = 40) -> List[Dict[str, Any]]:
+    path = _bucket_path(bucket)
+    if not path or not os.path.exists(path):
+        return []
+    q = query.strip().lower()
+    rows: List[Dict[str, Any]] = []
+    with open(path, "r", encoding="utf-8") as f:
+        for idx, line in enumerate(f):
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+                msgs = obj.get("messages") or []
+                u = next((m.get("content", "") for m in msgs if m.get("role") == "user"), "")
+                a = next((m.get("content", "") for m in msgs if m.get("role") == "assistant"), "")
+                h = hashlib.sha256(u.strip().lower().encode("utf-8")).hexdigest()[:16]
+                if q and q not in u.lower() and q not in a.lower():
+                    continue
+                rows.append({"hash": h, "index": idx, "bucket": bucket, "user": u, "assistant": a})
+            except Exception:
+                pass
+    return list(reversed(rows[-limit:]))
+
+
+def delete_record_by_hash(bucket: str, hash_prefix: str) -> bool:
+    path = _bucket_path(bucket)
+    if not path or not os.path.exists(path):
+        return False
+    kept: List[str] = []
+    removed = False
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+                u = next((m.get("content", "") for m in obj.get("messages", []) if m.get("role") == "user"), "")
+                h = hashlib.sha256(u.strip().lower().encode("utf-8")).hexdigest()[:16]
+                if not removed and h == hash_prefix:
+                    removed = True
+                    continue
+                kept.append(json.dumps(obj, ensure_ascii=False))
+            except Exception:
+                kept.append(s)
+    if not removed:
+        return False
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for line in kept:
+            f.write(line + "\n")
+    os.replace(tmp, path)
+    return True
+
+
 def list_extensions() -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     if not os.path.exists(EXTENSIONS_DIR):
@@ -447,7 +732,7 @@ def list_extensions() -> List[Dict[str, Any]]:
                 "path": fpath,
                 "size_bytes": len(content.encode("utf-8")),
                 "lines": len(content.splitlines()),
-                "preview": "\n".join(content.splitlines()[:18]),
+                "preview": "\n".join(content.splitlines()[:25]),
                 "content": content,
             })
         except Exception:
@@ -455,11 +740,21 @@ def list_extensions() -> List[Dict[str, Any]]:
     return items
 
 
-def get_live_environment_status(pi_host: str = DEFAULT_PI_HOST, ollama_url: str = "http://localhost:11434") -> Dict[str, Any]:
-    pi_info: Dict[str, Any] = {"online": False, "host": pi_host, "online_nodes": 0, "insights": 0, "readiness_pct": 0}
+def delete_extension(filename: str) -> bool:
+    safe_name = os.path.basename(filename)
+    fpath = os.path.join(EXTENSIONS_DIR, safe_name)
+    if os.path.isfile(fpath):
+        os.remove(fpath)
+        return True
+    return False
+
+
+def get_live_environment_status(pi_host: Optional[str] = None, ollama_url: str = "http://localhost:11434") -> Dict[str, Any]:
+    host = pi_host or load_config().get("pi_host") or DEFAULT_PI_HOST
+    pi_info: Dict[str, Any] = {"online": False, "host": host, "online_nodes": 0, "insights": 0, "readiness_pct": 0}
     try:
         req = urllib.request.Request(
-            f"http://{pi_host}:8088/api/mesh/context",
+            f"http://{host}:8088/api/mesh/context",
             headers={"User-Agent": MYCOLAB_UA},
         )
         with urllib.request.urlopen(req, timeout=1.5) as resp:
@@ -470,7 +765,7 @@ def get_live_environment_status(pi_host: str = DEFAULT_PI_HOST, ollama_url: str 
                 pi_info["readiness_pct"] = ctx.get("phase2_readiness_pct") or 0
                 pi_info["sensor"] = ctx.get("sensor")
         req2 = urllib.request.Request(
-            f"http://{pi_host}:8088/api/mesh/nodes",
+            f"http://{host}:8088/api/mesh/nodes",
             headers={"User-Agent": MYCOLAB_UA},
         )
         with urllib.request.urlopen(req2, timeout=1.5) as resp2:
@@ -508,6 +803,8 @@ def get_live_environment_status(pi_host: str = DEFAULT_PI_HOST, ollama_url: str 
 
 def get_forge_overview(include_live_env: bool = False) -> Dict[str, Any]:
     state = load_state()
+    tasks = load_tasks()
+    cfg = load_config()
     done = set(state.get("completed") or [])
     runs = state.get("runs") or []
 
@@ -526,18 +823,22 @@ def get_forge_overview(include_live_env: bool = False) -> Dict[str, Any]:
     valid_count = sum(1 for _ in open(VALID_FILE, encoding="utf-8")) if os.path.exists(VALID_FILE) else 0
 
     tasks_out = []
-    for t in FORGE_TASKS:
+    completed_active = 0
+    for t in tasks:
         item = dict(t)
-        item["completed"] = t["id"] in done
-        item["contributors"] = task_contributors.get(t["id"], [])
+        is_done = t.get("id") in done
+        if is_done:
+            completed_active += 1
+        item["completed"] = is_done
+        item["contributors"] = task_contributors.get(t.get("id", ""), [])
         tasks_out.append(item)
 
     nxt = pick_next_task(state)
     result: Dict[str, Any] = {
         "tasks": tasks_out,
-        "next_task_id": nxt["id"] if nxt else None,
-        "completed_count": len(done),
-        "total_tasks": len(FORGE_TASKS),
+        "next_task_id": nxt["id"] if nxt else (tasks_out[0]["id"] if tasks_out else None),
+        "completed_count": completed_active,
+        "total_tasks": len(tasks_out),
         "counts": {
             "train": train_count,
             "valid": valid_count,
@@ -545,6 +846,7 @@ def get_forge_overview(include_live_env: bool = False) -> Dict[str, Any]:
             "eval": eval_count,
             "extensions": len(list_extensions()),
         },
+        "config": cfg,
         "ai_profiles": AI_PROFILES,
         "recent_runs": list(reversed(runs[-15:])),
         "extensions": [
@@ -553,7 +855,7 @@ def get_forge_overview(include_live_env: bool = False) -> Dict[str, Any]:
         ],
     }
     if include_live_env:
-        result["env"] = get_live_environment_status()
+        result["env"] = get_live_environment_status(cfg.get("pi_host"))
     return result
 
 
@@ -565,6 +867,7 @@ def ingest_text(
     custom_language: str = "python",
 ) -> Dict[str, Any]:
     state = load_state()
+    cfg = load_config()
     tid = task_id or state.get("active_task_id")
     is_custom = tid == "CUSTOM"
     task = None if is_custom else (pick_next_task(state, task_id=tid) if tid else None)
@@ -573,9 +876,10 @@ def ingest_text(
     eff_lang = (custom_language if is_custom else (task.get("language") if task else "python")) or "python"
 
     if eff_kind == "code":
-        blocked = contains_blocked_terms(raw_text)
-        if blocked:
-            return {"success": False, "error": f"Geweigerd door Guideline 1.4.3 filter ('{blocked}')."}
+        if cfg.get("compliance_143", True):
+            blocked = contains_blocked_terms(raw_text)
+            if blocked:
+                return {"success": False, "error": f"Geweigerd door Guideline 1.4.3 filter ('{blocked}')."}
         ext = "swift" if eff_lang == "swift" else "py"
         code = extract_code_snippet(raw_text, eff_lang)
         if len(code.strip()) < 20:
@@ -650,9 +954,13 @@ def run_ollama_for_task(
     custom_topic: Optional[str] = None,
     custom_kind: str = "jsonl",
     custom_language: str = "python",
+    prompt_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     state = load_state()
-    if custom_topic and custom_topic.strip():
+    if prompt_override and prompt_override.strip():
+        prompt = prompt_override.strip()
+        eff_tid = task_id or "CUSTOM"
+    elif custom_topic and custom_topic.strip():
         prompt = build_custom_prompt(custom_topic, "ollama", kind=custom_kind, language=custom_language)
         eff_tid = "CUSTOM"
     else:
@@ -705,8 +1013,9 @@ def cmd_status():
         mark = "[x]" if t["completed"] else "[ ]"
         print(f"  {mark} {t['id']} ({t['recommended_ai']:7s} | {t['kind']:5s}) — {t['title']}")
     if ov["next_task_id"]:
-        nxt = next(t for t in ov["tasks"] if t["id"] == ov["next_task_id"])
-        print(f"\nVolgende taak: {nxt['id']} -> python3 MeshAITraining/ai_task_forge.py next --ai {nxt['recommended_ai']} --copy")
+        nxt = next((t for t in ov["tasks"] if t["id"] == ov["next_task_id"]), None)
+        if nxt:
+            print(f"\nVolgende taak: {nxt['id']} -> python3 MeshAITraining/ai_task_forge.py next --ai {nxt['recommended_ai']} --copy")
     print("Visuele Web Studio: python3 MeshAITraining/forge_studio.py\n")
 
 
